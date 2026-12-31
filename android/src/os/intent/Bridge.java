@@ -10,6 +10,8 @@ import org.json.*;
 final class Bridge {
     interface Listener {
         void progress(String message);
+        void review(String view, JSONObject window);
+        void rover(String command);
         void result(String type, String title, String body);
         void approval(String description, String approveLabel);
         void done(String error);
@@ -88,9 +90,10 @@ final class Bridge {
                     ? new JSONObject().put("op", "plan").put("prompt", prompt)
                     : new JSONObject().put("op", "decide").put("id", id).put("approve", approve);
                 response = channel.call(context, message);
-                store(context).edit().putString("mode", response.getString("mode")).apply();
+                String provider = response.getString("mode");
+                post(task, () -> store(context).edit().putString("mode", provider).apply());
             } catch (Exception error) {
-                store(context).edit().putString("mode", "Offline").apply();
+                post(task, () -> store(context).edit().putString("mode", "Offline").apply());
                 finish(task, approve ? "Receipt unavailable. Check the fictional balance before retrying."
                         : "Controller unavailable. Saved notes are still on this device.");
                 return;
@@ -110,7 +113,14 @@ final class Bridge {
                     });
                     return;
                 }
-                if (response.has("balance")) {
+                if (response.has("window")) {
+                    String view = response.getString("view");
+                    JSONObject window = response.getJSONObject("window");
+                    post(task, () -> listener.review(view, window));
+                } else if (response.has("rover")) {
+                    String command = response.getString("rover");
+                    post(task, () -> listener.rover(command));
+                } else if (response.has("balance")) {
                     show(task, "balance", "Bank ABC · Fictional balance", money(response.getInt("balance")));
                 } else if (response.has("receipt")) {
                     JSONObject receipt = response.getJSONObject("receipt");

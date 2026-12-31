@@ -17,6 +17,14 @@ public final class Headless extends Instrumentation implements Bridge.Listener {
         bridge.submit(new String(Base64.decode(args.getString("request"), Base64.DEFAULT), StandardCharsets.UTF_8));
     }
 
+    public void review(String view, org.json.JSONObject window) {
+        output.append("Synthetic · ").append(window).append("\n");
+    }
+
+    public void rover(String command) {
+        output.append("Open Home to play. No turn spent.\n");
+    }
+
     public void progress(String message) {}
 
     public void result(String type, String title, String body) {

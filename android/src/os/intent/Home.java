@@ -40,6 +40,19 @@ public final class Home extends Activity implements Bridge.Listener {
         "Show my device status and saved notes in a simple dashboard."
     };
 
+    private static final String[] STORIES = {
+        "Review the replay.",
+        "Catch me up on the live Yankees game. What did I miss since I last checked?",
+        "Any posts I missed since I was last on Instagram?",
+        "Resume my game. What was I trying to do?",
+        "Move forward one tile.", "Would the other path work?", "Rotate right",
+        "Check the score.", "Browse the feed."
+    };
+
+    private Rover game;
+    private Reviews reviews;
+    private String gameToken;
+    private View stories;
     private Bridge bridge;
     private SharedPreferences snapshots;
     private ScrollView scroll;
@@ -54,6 +67,8 @@ public final class Home extends Activity implements Bridge.Listener {
         getWindow().setStatusBarColor(NIGHT);
         getWindow().setNavigationBarColor(NIGHT);
         bridge = new Bridge(this, this);
+        game = new Rover(this);
+        reviews = new Reviews(this);
         snapshots = getSharedPreferences("pinned", MODE_PRIVATE);
         LinearLayout screen = column();
         screen.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -176,24 +191,43 @@ public final class Home extends Activity implements Bridge.Listener {
         mode = label("", 13, SOFT);
         tools.addView(mode, flexible());
         examples = action("Examples", false, v -> showSheet(true));
+        stories = action("Stories", false, v -> showSheet(true, true));
+        tools.addView(stories);
         tools.addView(examples);
         dock.addView(tools);
         return dock;
     }
 
     private void showSheet(boolean choose) {
+        showSheet(choose, false);
+    }
+
+    private void showSheet(boolean choose, boolean demo) {
         Dialog sheet = new Dialog(this);
         sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout list = column();
         pad(list, 20, 14);
         LinearLayout title = row();
-        title.addView(label(choose ? "Examples" : "Saved on device", 21, WHITE), flexible());
+        title.addView(label(demo ? "Synthetic stories" : choose ? "Examples" : "Saved on device", 21, WHITE), flexible());
         title.addView(icon("Close", SOFT, v -> sheet.dismiss()));
         list.addView(title);
         if (choose) {
-            for (String example : EXAMPLES) {
+            if (demo) {
+                LinearLayout local = row();
+                local.addView(action("Local board", false, v -> {
+                    sheet.dismiss();
+                    game.show("board", null);
+                }), flexible());
+                local.addView(action("Saved reviews", false, v -> {
+                    sheet.dismiss();
+                    reviews.saved();
+                }), flexible());
+                list.addView(local);
+            }
+            for (String example : demo ? STORIES : EXAMPLES) {
                 TextView item = label(example, 16, WHITE);
-                pad(item, 8, 16);
+                pad(item, 8, demo ? 10 : 16);
+                item.setMinHeight(dp(48));
                 item.setBackground(tappable(Color.TRANSPARENT, 10));
                 item.setOnClickListener(v -> {
                     sheet.dismiss();
@@ -222,7 +256,8 @@ public final class Home extends Activity implements Bridge.Listener {
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(prompt.getWindowToken(), 0);
         prompt.clearFocus();
         busy = true;
-        results.removeAllViews();
+        gameToken = game.snapshot();
+        if (!boardVisible) dismissCard();
         progress("Contacting controller…");
         bridge.submit(request);
     }
@@ -233,6 +268,7 @@ public final class Home extends Activity implements Bridge.Listener {
         else if ("Ready".equals(provider)) mode.setText("Ready");
         else mode.setText("Last run · " + provider);
         composer.setVisibility(busy ? GONE : VISIBLE);
+        stories.setVisibility(busy ? GONE : VISIBLE);
         examples.setVisibility(busy ? GONE : VISIBLE);
         hero.setVisibility(task.getChildCount() + results.getChildCount() + pinned.getChildCount() == 0
                 ? VISIBLE : GONE);
@@ -261,6 +297,7 @@ public final class Home extends Activity implements Bridge.Listener {
     }
 
     @Override public void approval(String description, String approveLabel) {
+        dismissCard();
         deciding = true;
         task.removeAllViews();
         LinearLayout panel = panel(task);
@@ -287,6 +324,7 @@ public final class Home extends Activity implements Bridge.Listener {
     }
 
     @Override public void result(String type, String title, String body) {
+        if (boardVisible) dismissCard();
         card(results, type, title, body, null);
         update();
     }
@@ -306,6 +344,34 @@ public final class Home extends Activity implements Bridge.Listener {
             }));
             task.addView(line);
         }
+        update();
+    }
+
+    private boolean boardVisible;
+
+    @Override public void review(String view, org.json.JSONObject window) {
+        reviews.open(view, window, false);
+    }
+
+    @Override public void rover(String command) {
+        game.show(command, gameToken);
+    }
+
+    LinearLayout card(String title) {
+        results.removeAllViews();
+        boardVisible = title.startsWith("Rover");
+        LinearLayout panel = panel(results);
+        TextView heading = label(title, 16, MINT);
+        pad(heading, 0, 6);
+        panel.addView(heading);
+        update();
+        scroll.scrollTo(0, 0);
+        return panel;
+    }
+
+    void dismissCard() {
+        boardVisible = false;
+        results.removeAllViews();
         update();
     }
 
@@ -362,12 +428,11 @@ public final class Home extends Activity implements Bridge.Listener {
         else if (busy) cancel();
         else {
             task.removeAllViews();
-            results.removeAllViews();
-            update();
+            dismissCard();
         }
     }
 
-    private int dp(int value) {
+    int dp(int value) {
         return Math.round(getResources().getDisplayMetrics().density * value);
     }
 
@@ -375,7 +440,7 @@ public final class Home extends Activity implements Bridge.Listener {
         view.setPadding(dp(x), dp(y), dp(x), dp(y));
     }
 
-    private LinearLayout.LayoutParams flexible() {
+    LinearLayout.LayoutParams flexible() {
         return new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1);
     }
 
@@ -385,7 +450,7 @@ public final class Home extends Activity implements Bridge.Listener {
         return group;
     }
 
-    private LinearLayout row() {
+    LinearLayout row() {
         LinearLayout group = new LinearLayout(this);
         group.setGravity(Gravity.CENTER_VERTICAL);
         return group;
@@ -414,7 +479,7 @@ public final class Home extends Activity implements Bridge.Listener {
                 box(fill, radius, 0), box(Color.WHITE, radius, 0));
     }
 
-    private TextView label(String value, int size, int color) {
+    TextView label(String value, int size, int color) {
         TextView view = new TextView(this);
         view.setText(value);
         view.setTextSize(size);
@@ -422,7 +487,7 @@ public final class Home extends Activity implements Bridge.Listener {
         return view;
     }
 
-    private TextView action(String text, boolean primary, View.OnClickListener listener) {
+    TextView action(String text, boolean primary, View.OnClickListener listener) {
         TextView button = label(text, 15, primary ? NIGHT : MINT);
         button.setGravity(Gravity.CENTER);
         button.setMinHeight(dp(48));
