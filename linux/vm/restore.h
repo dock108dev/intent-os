@@ -80,10 +80,15 @@ static int restore(const char *comparison) {
     int key = gesture(deadline);
     int confirmed = 0;
     if ((match && key == KEY_R) || (missing && key == KEY_U)) {
-        check(dprintf(tty, "\n%s\nRelease, then Y to import. After Y you cannot cancel.\n"
+        check(dprintf(tty, "\n%s\nAfter Y you cannot cancel.\n"
                       "This consumes the unused profile. Its passphrase stays the same.\n",
                       match ? "Import this checkpoint?" : "Import without a reference? Recency unknown.") > 0);
-        confirmed = gesture(deadline) == KEY_Y;
+        struct prompt p = ask_confirmation(0, "import");
+        enum answer result;
+        do {
+            result = advance(&p, gesture(deadline));
+        } while (result == MORE);
+        confirmed = result == CONFIRM;
     }
     clear_screen();
     check(active() == 2 && tcflush(tty, TCIFLUSH) == 0);

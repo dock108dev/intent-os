@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory(dir=vm) as work:
     print("Installed", read("/etc/intent-version").decode().strip())
     for path in ["/intent-os/intent", "/intent-os/classes/os/intent/Desktop.class",
                  "/etc/intent.sha256", "/archive", "/recovery", "/profile",
-                 "/usr/bin/confine", "/usr/bin/guard", "/vault", "/intent-os/home", "/session", "/start-home"]:
+                 "/usr/bin/confine", "/usr/bin/guard", "/vault", "/intent-os/home", "/session", "/display", "/start-home"]:
         data = read(path)
         print(hashlib.sha256(data).hexdigest(), path)
         if not args.regression and any(x in data for x in [b"INTENT_DEMO", b"Walkthrough"]):
@@ -59,6 +59,8 @@ with tempfile.TemporaryDirectory(dir=vm) as work:
     for path in ["/socket-edges", "/verify", "/supervise", "/usr/bin/strace", "/usr/bin/probe"]:
         if (query("stat " + path) is not None) != args.regression:
             raise SystemExit(f"Unexpected profile at {path}")
+    if (b"TEST SYSTEM CODE" in read("/usr/bin/guard")) != args.regression:
+        raise SystemExit("Unexpected guard instrumentation")
     broker = read("/intent-os/intent")
     if any(x in broker for x in [b"sources/read.py"]):
         raise SystemExit("Development adapter marker in installed broker")

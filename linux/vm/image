@@ -110,7 +110,9 @@ python3 "$src/libraries.py" root
 chmod 755 root/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
 cc -static -Os -s -Wall -Wextra -Werror -o root/usr/bin/confine "$src/confine.c"
 rm -f root/usr/lib/xorg/Xorg.wrap
-cc -static -Os -s -Wall -Wextra -Werror -o root/usr/bin/guard "$src/guard.c"
+guard_flags=()
+if [[ $features == regression ]]; then guard_flags+=(-DREGRESSION); fi
+cc -static -Os -s -Wall -Wextra -Werror "${guard_flags[@]}" -o root/usr/bin/guard "$src/guard.c"
 install "$src/session" "$src/vault" "$src/archive" "$src/recovery" "$src/profile" "$src/display" root/
 if [[ $features == regression ]]; then
     # Remove kernel message rate limiting only for the audit comparison.

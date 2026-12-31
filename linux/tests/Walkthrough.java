@@ -212,9 +212,16 @@ public final class Walkthrough extends Smoke {
         ui(()->{
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
                     new java.awt.datatransfer.StringSelection(clipboardMarker),null);
+            require(d.input.isFocusOwner(),"input selection requires focus");
             d.input.setText(selectionMarker);
             d.input.selectAll();
             d.input.copy();
+            require(d.input.getSelectionStart()==0 && d.input.getSelectionEnd()==selectionMarker.length(),
+                    "selection lost");
+            d.input.replaceSelection("edit");
+            require("edit".equals(d.input.getText()),"replace selection");
+            d.input.setText(selectionMarker);
+            d.input.selectAll();
         });
     }
     static void privacy() throws Exception {
@@ -235,7 +242,7 @@ public final class Walkthrough extends Smoke {
         var selection=primary.getContents(null);
         boolean selected=selection!=null && selection.isDataFlavorSupported(format)
                 && marker.equals(selection.getTransferData(format));
-        System.out.println("Primary selection contains synthetic input: "+selected);
+        require(!selected,"draft disclosed via primary");
         expect("Request unavailable");
         // Inject an invented value as data only, after the persistence assertions.
         Desktop.save(Path.of("notes"),marker);
@@ -258,6 +265,9 @@ public final class Walkthrough extends Smoke {
         require(d.frame.isShowing() && d.input.isEnabled(),"Home unavailable");
         System.out.println("COMPOSER "+phase);
         if (phase.equals("lock")) {
+            Toolkit.getDefaultToolkit().getSystemSelection().setContents(
+                    new java.awt.datatransfer.StringSelection(selectionMarker),null);
+            sampleDisplay("control");
             markers();
             sampleDisplay("before-lock");
             Files.writeString(stage,"first");
