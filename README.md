@@ -1,8 +1,10 @@
 # Intent OS
 
-## Intel Mac USB preview
+## Linux Home · Sprint 2.5
 
-Start with the [T2 Mac trial and macOS replacement guide](linux/INSTALL.md). The [Linux build and verification guide](linux/README.md) covers the local Home session, offline recordings, browser checks and ISO. The original Android build remains available below.
+Linux is the primary target. [Build and install the VM](linux/VM.md) to try the native Home composer, local Rust broker and synthetic stories on a disposable x86-64 UEFI disk. [Results and limits](linux/RESULTS.md) · [Sprint tracker](https://github.com/dock108dev/intent-os/issues/14)
+
+The [older live USB experiment](linux/README.md) is separate. Keep the VM installer away from physical devices. Android remains the reference implementation.
 
 ## Android Home
 

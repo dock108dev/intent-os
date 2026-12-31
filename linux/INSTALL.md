@@ -1,4 +1,6 @@
-# Intent OS for the 2018 Intel MacBook Pro
+# Historical Mac trial and recovery notes
+
+> **Sprint 2.5 uses the [VM installation guide](VM.md).** The steps below concern a separate, older USB prototype. No physical installation has been validated or authorized. Never write the VM ISO to hardware.
 
 **USB trial first. Linux as the only installed OS after the checks below.** This is a development image built on community T2 Ubuntu 24.04 with kernel 7.3.4-2-t2-noble and GNOME. Home is configured to open after sign-in. In the software VM, GNOME timed out and a direct graphical session worked. Keep this build at the USB trial stage until the normal desktop works on your Mac. Close it to reach the ordinary desktop or installer. No automatic disk erasure or partitioning was added.
 
