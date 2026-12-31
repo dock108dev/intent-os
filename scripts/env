@@ -1,0 +1,5 @@
+# Source from repository root.
+export CARGO_HOME="$PWD/.cloud/cargo" RUSTUP_HOME="$PWD/.cloud/rustup"
+export PATH="$CARGO_HOME/bin:$PWD/.cloud/sdk/platform-tools:$PATH"
+export ANDROID_SERIAL=emulator-5554
+device() { HOME="$PWD/.cloud/android-home" adb -s "$ANDROID_SERIAL" "$@"; }
