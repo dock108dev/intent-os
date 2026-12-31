@@ -115,17 +115,11 @@ impl Broker {
                 return Ok(json!({"approval":{"id":id,"balance":self.balance,"cents":cents}}));
             }
             [Status {}, Notes {}, Render { view }] | [Notes {}, Status {}, Render { view }]
-                if view == "dashboard" =>
-            {
-                ()
-            }
+                if view == "dashboard" => {}
             [Create { text }]
                 if !text.trim().is_empty()
                     && text.len() <= 512
-                    && !text.contains(char::is_control) =>
-            {
-                ()
-            }
+                    && !text.contains(char::is_control) => {}
             _ => {
                 if steps.is_empty() || steps.len() > 3 {
                     return Err("Unsupported sequence.".into());

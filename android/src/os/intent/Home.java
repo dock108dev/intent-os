@@ -59,6 +59,15 @@ public final class Home extends Activity implements Bridge.Listener {
         screen.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{NIGHT, 0xff0c202d, NIGHT}));
         screen.setFocusableInTouchMode(true);
+        // Android 15 lays Home out behind system bars. Keep both docks tappable.
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            screen.setOnApplyWindowInsetsListener((view, insets) -> {
+                Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return insets;
+            });
+        }
 
         LinearLayout header = row();
         pad(header, 12, 6);
