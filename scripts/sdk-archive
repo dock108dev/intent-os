@@ -1,0 +1,23 @@
+# Source from .cloud/ to install a pinned Google Android SDK archive.
+install_archive() {
+    local path=$1 sha=$2 dir=$3 package=$4 revision=$5 zip=${1##*/}
+    if grep -qsxF "Pkg.Revision=$revision" "$dir/$package/source.properties"; then
+        return
+    fi
+    if [[ -e $dir/$package ]]; then
+        echo "Unexpected SDK package at $dir/$package, refusing to replace it" >&2
+        exit 1
+    fi
+    if [[ ! -f $zip ]]; then
+        curl -fSL --retry 2 --max-time 600 "https://dl.google.com/android/repository/$path" -o "$zip.part"
+        mv "$zip.part" "$zip"
+    fi
+    echo "$sha  $zip" | sha256sum --check
+    mkdir -p "$dir"
+    local stage
+    stage=$(mktemp -d "$dir/.extract.XXXXXXXX")
+    unzip -q "$zip" -d "$stage"
+    grep -qxF "Pkg.Revision=$revision" "$stage/$package/source.properties"
+    mv "$stage/$package" "$dir/$package"
+    rmdir "$stage"
+}

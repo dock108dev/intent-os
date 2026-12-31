@@ -1,0 +1,58 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["actions"],
+  "properties": {
+    "actions": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name": {"type": "string", "enum": ["device.get_status", "notes.list", "demo_bank.get_balance"]}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "percent"],
+            "properties": {
+              "name": {"type": "string", "enum": ["device.set_media_volume"]},
+              "percent": {"type": "integer"}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "text"],
+            "properties": {
+              "name": {"type": "string", "enum": ["notes.create"]},
+              "text": {"type": "string"}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "view"],
+            "properties": {
+              "name": {"type": "string", "enum": ["ui.render_card"]},
+              "view": {"type": "string", "enum": ["dashboard"]}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "cents"],
+            "properties": {
+              "name": {"type": "string", "enum": ["demo_bank.withdraw"]},
+              "cents": {"type": "integer"}
+            }
+          }
+        ]
+      }
+    }
+  }
+}
