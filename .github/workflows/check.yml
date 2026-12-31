@@ -9,7 +9,7 @@ permissions:
 jobs:
   fixture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,6 +22,11 @@ jobs:
           cargo fmt --manifest-path controller/Cargo.toml --check
           cargo test --locked --manifest-path controller/Cargo.toml
           scripts/build
+      - name: Check synthetic browser sources and local rover
+        run: |
+          python3 -m pip install playwright==1.62.0
+          scripts/sources
+          scripts/rover
       - name: Boot disposable stock Android on the hosted runner
         run: |
           scripts/sdk-emulator
@@ -29,12 +34,20 @@ jobs:
           sudo chmod g+rw /dev/kvm
           scripts/emulator start > .cloud/boot.log 2>&1 &
           scripts/emulator wait || { tail -50 .cloud/boot.log; exit 1; }
+          scripts/emulator adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1 | tr -d '\r' > .cloud/stock
           scripts/install
       - name: Exercise native UI and headless fixtures
         run: |
           scripts/controller fixture &
           controller_pid=$!
           trap 'kill "$controller_pid" || true' EXIT
+          scripts/replay --fixture
           scripts/emulator adb shell media volume --stream 3 --set 11 --get
           scripts/acceptance --fixture
           scripts/headless 'Show my balance.' | grep -F '$400.00'
+      - name: Restore disposable launcher and bridge
+        if: always() && hashFiles('.cloud/stock') != ''
+        run: |
+          scripts/emulator adb shell cmd package set-home-activity "$(cat .cloud/stock)"
+          scripts/emulator adb reverse --remove tcp:38761
+          scripts/emulator stop
