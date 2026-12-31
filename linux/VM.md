@@ -1,30 +1,58 @@
-# Install and review Intent Home in QEMU
+# Install and recover Intent OS in QEMU
 
-> **Sprint 3 private evaluation.** Use the [qualified source revision and walkthrough](SPRINT3.md) and disposable virtual storage only. The supplied ordinary ISO runs the [local word classifier](../controller/model/README.md). Only separate `--regression` media can run `linux/vm/check`.
+Use a **new disposable x86-64 UEFI VM** on a private Linux host. Use synthetic information and invented passphrases only. Read the [candidate record and trust boundaries](SPRINT4.md) before starting. No hardware installation is qualified.
 
-Use a private Linux x86-64 host. The guest boots directly into Home as user `intent` (UID 1000). Rust runs as a local child over pipes. All model assets, effects and saved synthetic stories are in the guest. There is no account, host planner, first-boot download or guest network. Use only invented data. Anyone with the console or a copy of the disk can read the profile.
+## Install and enroll offline
 
-## Start with the supplied ISO
+Use the matching source checkout for the launcher. Run commands from the repository root as an ordinary user. You need Python 3.12, GNU coreutils, QEMU x86 with GTK, SeaBIOS VGA ROMs and OVMF 4M firmware. On Debian 13 install `qemu-system-x86 qemu-system-gui seabios ovmf e2fsprogs`. Include /usr/sbin on PATH for debugfs. Set OVMF_DIR for firmware outside /usr/share/OVMF. For user-local QEMU, QEMU_DATA can point to the share directory containing qemu/ and seabios/.
 
-Use the matching source checkout for the launcher. Run commands from the repository root as an ordinary user. You need Python 3.12, GNU coreutils, QEMU x86 with GTK, SeaBIOS VGA ROMs and the OVMF 4M firmware pair. The automated check also uses Bash and debugfs. On Debian 13 the relevant packages include `qemu-system-x86 qemu-system-gui seabios ovmf e2fsprogs`. Ensure the tools, including /usr/sbin, are on PATH. Set `OVMF_DIR` if the firmware is outside /usr/share/OVMF. For a user-local QEMU, `QEMU_DATA` can point to the share directory containing qemu/ and seabios/.
-
-Place the ISO and checksum under `.cloud/linux/`. Compare the digest with [the recorded build](SPRINT3.md) before executing the installer. Start with an unused name.
+Place the private ordinary ISO and its checksum in `.cloud/linux/`. Compare with the digest in the report over a trusted channel. Choose unused names. The paths below represent separate virtual media. Keep the key files private, detached and separate from their respective disks. The shared host can read everything in this lab.
 
 ```bash
+umask 077
+mkdir -p .cloud/media .cloud/archives
 (cd .cloud/linux && sha256sum -c intent-vm.iso.sha256)
 linux/vm/run install trial
+linux/vm/run enroll trial --key-disk .cloud/media/trial.raw
 linux/vm/run boot trial
 ```
 
-Install creates a **new** private directory, empty 1 GiB raw file and private firmware variables. It refuses to reuse the name. The CD is read-only. Its initramfs requires the VM product and install marker, checks the virtio disk serial and size and compares the entire target with zeros. It copies the nonzero regions of a GPT image, syncs and compares each written extent with the CD, then powers down. Wait for `INSTALL VERIFIED` and process exit.
+1. Install creates a private directory, new 1 GiB raw file and fresh firmware variables. The read-only installer checks the VM product, mode, disk serial, size and every byte for zeros. It writes and compares the image extents, syncs and powers off. Wait for `INSTALL VERIFIED` and QEMU exit.
+2. Enroll on the first disk boot. Type a new 12–128 byte synthetic passphrase twice at the hidden console prompt. Use the VM keyboard layout. The guest checks blank media, generates a separate recovery key, provisions encrypted storage, verifies both unlock methods and powers off. Wait for `ENROLLMENT COMPLETE`. Keep the new 1 MiB recovery medium secure. Never share it or attach it on a normal boot.
+3. Boot starts a new process without CD, NIC, shared directory or passthrough. Enter the passphrase. Failed unlocks retry after a delay. Wait through display startup. In Home, press **Lock now** or **Ctrl+L**. Input inactivity locks after five minutes. Unsaved input and pending approvals are discarded. Wait for the locked prompt before leaving. To shut down, choose **System → Shut down** and wait for `POWER OFF` and exit. Repeat the boot command to return.
 
-Boot starts a new VM process using the same disk and UEFI variables. It has no CD, NIC, USB passthrough, shared directory or TCP monitor. The EFI fallback path loads GRUB, the T2 kernel and a separate disk initramfs. The 64 MiB ESP and 957 MiB ext4 root are on that disk. This is a small evaluation system assembled from T2 Ubuntu components with BusyBox as the early userspace, direct Xorg and one full-screen application. It omits GNOME, the graphical Ubuntu installer, package management and other desktop applications.
+The launcher refuses reused install names and existing output media. A failed setup can leave partially written files. Start again with new names. Never reformat a disk containing activity. Keep private serial logs under the printed directory. An interrupted unlock requires authentication again. A missing profile, failed mount or missing enrollment marker stops startup. Stop using damaged media and restore into a new installation.
 
-To shut down, choose **System → Shut down**. Wait for `POWER OFF` and QEMU exit, then run `linux/vm/run boot trial` again. Closing the host window can lose unsaved data. Use a different name to start over. If a check fails, inspect the private serial log in the printed directory. The automated installer and demo each have a ten-minute timeout. A failed run is incomplete.
+## Forgotten passphrase
+
+Power off. Attach the matching recovery medium for one boot.
+
+```bash
+linux/vm/run recover trial --key-disk .cloud/media/trial.raw
+linux/vm/run boot trial
+```
+
+After key verification, choose and confirm a replacement. Wait for `RECOVERY COMPLETE` and power-off. The recovery key remains valid. If interrupted during replacement, retry recovery with that key. Verify that the former passphrase fails and the replacement succeeds. Old disk copies retain the earlier key slots. Loss of both unlock methods loses access to this disk. Keep a separate verified backup.
+
+## Backup and independent restore
+
+Shut down Home. Run each command after the previous VM exits. For backup enter the source passphrase. For restore enter the newly enrolled destination passphrase. Each report is an authenticated, short-lived console readback outside Home. Compare cents, file digests and move receipts privately. Use report after saving activity.
+
+```bash
+linux/vm/run report trial
+linux/vm/run backup trial --archive .cloud/archives/checkpoint.raw --archive-key .cloud/media/checkpoint.raw
+linux/vm/run install replacement
+linux/vm/run enroll replacement --key-disk .cloud/media/replacement.raw
+linux/vm/run restore replacement --archive .cloud/archives/checkpoint.raw --archive-key .cloud/media/checkpoint.raw
+linux/vm/run report replacement
+linux/vm/run boot replacement
+```
+
+Wait for `BACKUP VERIFIED` and `RESTORE VERIFIED`. The 320 MiB archive uses a new key on a separate 1 MiB medium. Keep that pair identifiable by date and version, store them apart, and retain a known-good generation until the new one restores. Both are required. Restore checks the encrypted bytes before opening the archive. It requires a freshly enrolled, unused destination. A failed digest leaves it unused. An interrupted import can require a fresh installation. A valid old pair can reproduce outdated balances and review progress on a **new** disk. Reconcile the checkpoint with later activity before continuing. Never resume two branches of the same ledger.
 
 ## Build a candidate from source
 
-Use a fresh checkout of the revision identified in [Sprint 3](SPRINT3.md), with at least 20 GiB free. The build host needs Internet access for upstream downloads. The VM itself runs disconnected.
+Use a fresh checkout of the revision identified in [Sprint 4](SPRINT4.md), with at least 20 GiB free. The build host needs Internet access for upstream downloads. The VM itself runs disconnected.
 
 - Use JDK 21 with the compiler module, Rust 1.88, a C linker, curl, Python 3.12, Playwright 1.62.0 and sandbox-capable Chromium. The [reference setup](../README.md) provides Rust via `scripts/setup` if needed. An existing Cargo toolchain also works.
 - On Debian 13 use libc6-dev for static linking, libfaketime (set `FAKETIME_LIB` to the absolute libfaketime.so.1 path if installed locally), binutils, cpio, gzip, tar, busybox-static, gdisk, grub-common, grub-efi-amd64-bin, dosfstools, mtools, e2fsprogs 1.47.2 with tar input support, squashfs-tools, xorriso, Xvfb and xauth. Use the distribution's standard mke2fs configuration. User-local installations can specify `MKE2FS_CONFIG` and `GRUB_DIR` (the x86_64-efi module directory).
@@ -48,13 +76,11 @@ linux/vm/image
 cmp .cloud/linux/first-build.iso .cloud/linux/intent-vm.iso
 ```
 
-After powering off through Home, run `linux/vm/inspect trial` to inspect the ordinary installed files. It creates a temporary partition copy without mounting the disk. It checks the pinned model, package profile, file permissions and marker traces. Follow the exact [ordinary walkthrough](SPRINT3.md#ordinary-walkthrough) if using `linux/vm/inspect trial --story` from the review branch. It checks the saved note, pin, ledger, game receipts and selected posts directly. The post-build inspection and fresh prompt suite are host tools added after the ISO revision. They never run in the ordinary guest.
+After a clean shutdown, run `linux/vm/inspect trial --marker-file .cloud/marker` with a file containing only your distinctive invented note text. This checks the OS partition through debugfs, package exclusions, model and profile header, then scans every disk byte and serial log. Its positive control must match. Use the authenticated report for state. A negative scan alone cannot establish confidentiality.
 
-Keep the exact ISO alongside its checksum. The image is unsigned and private. Redistribution requires upstream license, source and branding review.
+## Separate regression build
 
-## Repeat the disk test
-
-The following build replaces the local ISO and checksum. Keep your ordinary ISO and checksum together in a separate directory first. The regression media contain in-guest test classes, extra copies and screenshots. Rebuild with plain `linux/vm/image` to return to the ordinary profile.
+Preserve the ordinary ISO and checksum elsewhere first. The following replaces both local files. Use a fresh name and keep the generated test recovery medium private.
 
 ```bash
 linux/vm/image --regression
@@ -62,9 +88,7 @@ linux/vm/check proof
 linux/vm/inspect proof --regression
 ```
 
-This requires a **fresh name**, separate from the manual session. It boots the installer once, then starts two disk-only graphical sessions with display output hidden. The opt-in walkthrough runs inside the guest on the same Home startup path, with the same session lock and user permissions. It fills the actual Swing composer and fires Enter actions, activates buttons, checks displayed text, and captures the X framebuffer with Java Robot. It deliberately interrupts the JVM on the first boot. A supervisor relaunches it. Both shutdown requests use Home's System page. No host input script, network or guest shell is needed.
-
-After power-off the checker reads a copy of the ext4 partition through debugfs, validates the installed broker against the VM-only build and the Home class against the payload and retrieves 19 named PNGs. Inspect `.cloud/linux/vm-proof/captures/`, `first.log`, `second.log` and the installation log. The extraction step assumes the matching build payload exists. For a supplied ISO alone, use the manual commands above.
+The checker enrolls with disposable keyboard input, reauthenticates after a deliberate process exit and verifies two disconnected boots. Only this image contains the automated driver, alternate stories, probes, family tracing with strace and Robot tests. Captures and test copies stay inside its encrypted profile. Never use this image for ordinary qualification. Rebuild with plain `linux/vm/image` to return to the ordinary profile.
 
 Run the complementary checks from the same checkout. Source `scripts/env` first when using the repository toolchain.
 
@@ -72,7 +96,8 @@ Run the complementary checks from the same checkout. Source `scripts/env` first 
 cargo fmt --manifest-path controller/Cargo.toml --check
 cargo test --locked --manifest-path controller/Cargo.toml
 cargo test --locked --manifest-path controller/Cargo.toml --features vm --target-dir .cloud/linux/vm-target
-python3 -B linux/tests/vm-broker.py .cloud/linux/vm-target/debug/intent
+cargo build --release --locked --manifest-path controller/Cargo.toml --features vm --target-dir .cloud/linux/vm-target
+python3 -B linux/tests/vm-broker.py .cloud/linux/vm-target/release/intent
 scripts/rover
 scripts/sources
 xvfb-run -a linux/test browser
@@ -88,9 +113,3 @@ Type your own English request and press Enter. Examples also offers editable pro
 3. Ask “resume the rover puzzle”. Rotate right on the board, ask “hide my rover board”, “go ahead one square” and “show the rover board please”. Verify B2 east with one move remaining. A retry should spend nothing.
 4. Request local bulletins, open A and return. An overlapping B counts once. Marking a full window caught up acknowledges the displayed window.
 5. Try a note, pinned dashboard, cancellation and single approval using the exact amounts and order in the report. System shows a separate mixer query and offers Restart Home, Clear saved activity and Shut down. There is no battery in this VM.
-
-When finished, shut down and delete only your disposable test directories. These commands discard all state in the two example VMs. Keep evidence you need first.
-
-```bash
-rm -r -- .cloud/linux/vm-trial .cloud/linux/vm-proof
-```

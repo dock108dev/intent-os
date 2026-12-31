@@ -4,7 +4,7 @@ Intent OS is a Unix operating system for laptops built on Linux. Type a request 
 
 [Install in a disconnected VM](linux/VM.md) · [Sprint 4 tracker](https://github.com/dock108dev/intent-os/issues/24) · [Security findings](https://github.com/dock108dev/intent-os/issues/17)
 
-Use a fresh disposable x86-64 UEFI VM and invented data only. The eventual hardware target is a 2018 Intel MacBook Pro with 8 GB RAM and a 256 GB SSD. No hardware installation is qualified. The Sprint 3 system opens directly into Home and stores plaintext.
+Use a fresh disposable x86-64 UEFI VM and invented data only. The eventual hardware target is a 2018 Intel MacBook Pro with 8 GB RAM and a 256 GB SSD. No hardware installation is qualified. [Sprint 4](linux/SPRINT4.md) requires local enrollment. Keep the recovery medium offline. Use **Lock now** or **Ctrl+L** before leaving the console. Five minutes of inactivity also ends the session and seals the encrypted profile.
 
 ## Try Home
 
