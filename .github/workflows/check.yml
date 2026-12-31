@@ -33,6 +33,8 @@ jobs:
           linux/tests/recovery
           cc -static -Os -Wall -Wextra -Werror -o .cloud/confine linux/vm/confine.c
           cc -static -Os -Wall -Wextra -Werror -o .cloud/guard linux/vm/guard.c
+          cc -Os -Wall -Wextra -Werror -o .cloud/confirmation linux/tests/confirmation.c
+          .cloud/confirmation
           cc -static -Os -Wall -Wextra -Werror -o .cloud/probe linux/tests/probe.c
           for file in linux/vm/{session,vault,archive,profile,display,start-home,init} linux/tests/driver; do sh -n "$file"; done
           .cloud/confine "$(command -v python3)" linux/tests/confinement.py
@@ -40,6 +42,7 @@ jobs:
         run: |
           scripts/sources
           scripts/rover
+          linux/tests/fetch
           linux/build
           xvfb-run -a -s "-screen 0 1366x768x24" linux/test browser
           xvfb-run -a linux/compare

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Exercise mirror and integrity policy without contacting upstream.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+mkdir -p .cloud
+work=$(mktemp -d "$PWD/.cloud/fetch.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+cat >"$work/curl" <<'END'
+#!/usr/bin/env bash
+set -eu
+while [[ $1 != -o ]]; do shift; done
+echo "$3" >> "$LOG"
+case "$3" in
+    throttled) printf partial >"$2"; exit 22 ;;
+    corrupt) printf corrupt >"$2" ;;
+    mirror) printf expected >"$2" ;;
+    *) exit 1 ;;
+esac
+END
+chmod +x "$work/curl"
+export PATH="$work:$PATH" LOG="$work/attempts"
+sum=$(printf expected | sha256sum | cut -d' ' -f1)
+linux/fetch "$work/good" "$sum" throttled mirror
+linux/fetch "$work/good" "$sum" throttled
+if linux/fetch "$work/bad" "$sum" corrupt mirror; then exit 1; fi
+if linux/fetch "$work/absent" "$sum" throttled throttled; then exit 1; fi
+test ! -e "$work/bad" && test ! -e "$work/absent" || exit 1
+if compgen -G "$work/*.part.*" >/dev/null; then exit 1; fi
+printf '%s\n' throttled mirror corrupt throttled throttled | cmp - "$LOG"
+echo 'PASS verified mirror, cache, corruption refusal and failed downloads'
