@@ -11,7 +11,6 @@ use std::{
 };
 #[cfg(not(feature = "vm"))]
 use std::{
-    net::TcpStream,
     process::{Command, Stdio},
     time::Instant,
 };
@@ -107,7 +106,7 @@ fn catalog(view: &str) -> Result<&str, String> {
 }
 
 // Only the fixture selector can change the scene. Live development reads
-// share the Android worker and EOF cancellation. USB playback is self-contained.
+// cancel the worker on EOF. USB playback is self-contained.
 pub fn desktop(view: &str, scene: &str, mode: &str) -> Result<Value, String> {
     let source = catalog(view)?;
     #[cfg(all(feature = "vm", not(feature = "regression")))]
@@ -168,30 +167,6 @@ pub fn desktop(view: &str, scene: &str, mode: &str) -> Result<Value, String> {
 }
 
 #[cfg(not(feature = "vm"))]
-pub fn read(stream: &TcpStream, view: &str, fixture: bool) -> Result<Value, String> {
-    let source = catalog(view)?;
-    let scenario = if fixture && std::path::Path::new(".cloud/scenario").exists() {
-        fs::read_to_string(".cloud/scenario").map_err(|_| FAILED)?
-    } else {
-        "standard".into()
-    };
-    fetch(stream, source, view, scenario.trim())
-}
-
-#[cfg(not(feature = "vm"))]
-fn fetch(stream: &TcpStream, source: &str, view: &str, scenario: &str) -> Result<Value, String> {
-    stream
-        .set_read_timeout(Some(Duration::from_millis(60)))
-        .map_err(|_| FAILED)?;
-    worker(
-        source,
-        view,
-        scenario,
-        || matches!(stream.peek(&mut [0]), Err(e) if matches!(e.kind(),io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted)),
-    )
-}
-
-#[cfg(not(feature = "vm"))]
 fn worker(
     source: &str,
     view: &str,
@@ -246,8 +221,6 @@ fn worker(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(not(feature = "vm"))]
-    use std::net::TcpListener;
 
     #[test]
     fn only_bounded_typed_windows_can_be_rendered() {
@@ -282,21 +255,26 @@ mod tests {
     #[cfg(not(feature = "vm"))]
     #[ignore = "requires Playwright and Chromium"]
     fn disconnect_reaps_worker_then_next_window_succeeds() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let connect = || {
-            let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-            (client, listener.accept().unwrap().0)
-        };
-        let (client, stream) = connect();
-        let job = thread::spawn(move || fetch(&stream, "replay", "replay", "slow"));
+        let (client, stream) = std::sync::mpsc::channel::<()>();
+        let job = thread::spawn(move || {
+            worker("replay", "replay", "slow", || {
+                matches!(
+                    stream.recv_timeout(Duration::from_millis(60)),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                )
+            })
+        });
         thread::sleep(Duration::from_secs(3));
         assert!(!job.is_finished());
         let stop = Instant::now();
         drop(client);
         assert!(job.join().unwrap().is_err());
         assert!(stop.elapsed() < Duration::from_secs(7));
-        let (_client, stream) = connect();
-        let reply = fetch(&stream, "replay", "replay", "standard").unwrap();
+        let reply = worker("replay", "replay", "standard", || {
+            thread::sleep(Duration::from_millis(60));
+            true
+        })
+        .unwrap();
         let events = reply["window"]["events"].as_array().unwrap();
         assert_eq!(
             events

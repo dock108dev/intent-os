@@ -5,9 +5,10 @@ cd "$(dirname "$0")/.."
 app="${INTENT_TEST_APP:-$PWD/.cloud/linux/payload/intent-os}"
 work=$(mktemp -d "$PWD/.cloud/linux/session.XXXXXXXX")
 echo "Disposable evidence in $work"
-cp="$app/classes:$app/android-json.jar:$work"
-java -m jdk.compiler/com.sun.tools.javac.Main -cp "$cp" -d "$work" linux/tests/{Smoke,Restart}.java
+cp="$app/classes:$app/json.jar:$work"
+java -m jdk.compiler/com.sun.tools.javac.Main -cp "$cp" -d "$work" linux/tests/{Smoke,Restart,ReviewTest}.java
 cd "$work"
+java -ea -cp "$cp" os.intent.ReviewTest
 "$app/jre/bin/java" -Dawt.useSystemAAFontSettings=on -cp "$cp" os.intent.Smoke "$app" "$@"
 mkdir restart
 cd restart

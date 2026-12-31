@@ -17,10 +17,11 @@ fixed_time() {
     FAKETIME='2026-01-01 00:00:00' LD_PRELOAD="$lib" "$@"
 }
 revision=$(git rev-parse HEAD)
-if ! git diff --quiet HEAD -- linux controller android/src sources; then revision+=-modified; fi
+if [[ -n $(git status --porcelain -- linux controller sources scripts) ]]; then revision+=-modified; fi
+sha256sum --quiet -c .cloud/linux/home-inputs.sha256
 cd .cloud/linux
 test -s vmlinuz && test -x payload/intent-os/home || exit 1
-test "$(ls -A payload/intent-os | LC_ALL=C sort | paste -sd ' ')" = "android-json.jar classes home intent jre windows"
+test "$(ls -A payload/intent-os | LC_ALL=C sort | paste -sd ' ')" = "classes home intent jre json.jar windows"
 test "$(find payload/intent-os/windows -type f | wc -l)" = 36
 umask 022
 work=$(mktemp -d "$PWD/image.XXXXXXXX")
@@ -35,7 +36,7 @@ if readelf -l rd/bin/busybox | grep -q INTERP; then echo "Install busybox-static
 install "$src/init" rd/init
 modules=base/usr/lib/modules/7.3.4-2-t2-noble/kernel
 n=0
-for name in bochs psmouse soundcore snd snd-timer snd-pcm snd-dummy; do
+for name in dm-crypt bochs psmouse soundcore snd snd-timer snd-pcm snd-dummy; do
     cp "$(find "$modules" -name "$name.ko" -print -quit)" "rd/drivers/$((++n))-$name.ko"
 done
 boot() {
@@ -75,14 +76,16 @@ if [[ $features == vm ]]; then
 else
     cp root/intent-os/intent ../regression-intent
 fi
-if grep -aEq 'Fixture mode supports|sources/read.py|\.cloud/key|127\.0\.0\.1:38761|CODEX_HOME' root/intent-os/intent; then
+if grep -aEq 'Fixture mode supports|sources/read.py' root/intent-os/intent; then
     echo "Development adapter found in VM broker" >&2
     exit 1
 fi
 if [[ ${1:-} == --regression ]]; then
-    java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -cp root/intent-os/classes:root/intent-os/android-json.jar \
+    java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -cp root/intent-os/classes:root/intent-os/json.jar \
         -d root/verify "$src"/../tests/{Smoke,Walkthrough}.java
     # These two scripts exist only on media built for automated regression.
+    install base/usr/bin/strace root/usr/bin/
+    cc -static -Os -Wall -Wextra -Werror -o root/usr/bin/probe "$src/../tests/probe.c"
     install "$src/../tests/driver" root/start-home
     install "$src/start-home" root/supervise
     sed -i '/^cp=/a if [ "${INTENT_DEMO:-}" = 1 ]; then main=os.intent.Walkthrough; cp="$cp:/verify"; fi' root/intent-os/home
@@ -90,21 +93,30 @@ else
     install "$src/start-home" root/
 fi
 cp rd/bin/busybox root/usr/bin/
-cp base/usr/bin/{xinit,udevadm,amixer,xkbcomp,setpriv,xdpyinfo,xauth,xset} root/usr/bin/
+cp base/usr/sbin/{cryptsetup,dmsetup,mke2fs,e2fsck} root/usr/bin/
+cp base/etc/mke2fs.conf root/etc/
+cp base/usr/bin/{xinit,udevadm,cmp,amixer,xkbcomp,setpriv,xdpyinfo,xauth,xset} root/usr/bin/
 cp -a base/usr/lib/{xorg,udev,locale,systemd,os-release} root/usr/lib/
 rm -f root/usr/lib/xorg/modules/drivers/{amdgpu,ati,intel,nouveau,qxl,radeon,vesa,vmware}_drv.so root/usr/lib/xorg/modules/{libglamoregl.so,extensions/libglx.so}
 cp -a base/usr/share root/usr/
 cp -a base/etc/{fonts,os-release} root/etc/
 ln -s usr/bin root/bin
+ln -s usr/bin root/sbin
+ln -s bin root/usr/sbin
 ln -s usr/lib root/lib
 ln -s usr/lib/x86_64-linux-gnu root/lib64
 python3 "$src/libraries.py" root
 chmod 755 root/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
 cc -static -Os -s -Wall -Wextra -Werror -o root/usr/bin/confine "$src/confine.c"
 rm -f root/usr/lib/xorg/Xorg.wrap
-install "$src/session" root/
-printf 'root:x:0:0:root:/root:/bin/sh\nintent:x:1000:1000:Intent:/home/intent:/bin/sh\n' >root/etc/passwd
-printf 'root:x:0:\nintent:x:1000:\n' >root/etc/group
+cc -static -Os -s -Wall -Wextra -Werror -o root/usr/bin/guard "$src/guard.c"
+install "$src/session" "$src/vault" "$src/archive" "$src/display" root/
+if [[ $features == regression ]]; then
+    # Allow Robot input only for the instrumented walkthrough.
+    sed -i 's/ -extension XTEST//;s/^boot|/boot|demo|/;s/^    boot)/    boot|demo)/' root/session
+fi
+printf 'root:x:0:0:root:/root:/bin/sh\nintent:x:1000:1000:Intent:/home/intent:/bin/sh\nledger:x:1002:1002:Ledger:/home/ledger:/bin/false\ndisplay:x:1003:1003:Display:/run/display:/bin/false\n' >root/etc/passwd
+printf 'root:x:0:\nintent:x:1000:\nledger:x:1002:\ndisplay:x:1003:\n' >root/etc/group
 printf '%s\n' "$revision" >root/etc/intent-version
 (cd root; find intent-os -type f -print0 | sort -z | xargs -0 sha256sum >etc/intent.sha256)
 chmod -R a+rX,go-w root
@@ -112,11 +124,11 @@ chmod -R a+rX,go-w root
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 -cf system.tar -C root .
 # Fixed identifiers are for one isolated disk only. Never attach clones together.
 E2FSPROGS_FAKE_TIME=$SOURCE_DATE_EPOCH mkfs.ext4 -U 2def120e-5772-4cb7-a9ce-60aa8b638710 \
-    -E hash_seed=1842f736-0890-4fc0-84d2-2569663708b1 -q -F -b 4096 -L IntentRoot -d system.tar root.fs 957M
+    -E hash_seed=1842f736-0890-4fc0-84d2-2569663708b1 -q -F -b 4096 -L IntentRoot -d system.tar root.fs 637M
 truncate -s 1G disk
-sgdisk -n 1:2048:+64M -t 1:ef00 -n 2:0:+957M -t 2:8300 \
+sgdisk -n 1:2048:+64M -t 1:ef00 -n 2:0:+637M -t 2:8300 -n 3:0:+320M -t 3:8309 \
     -U ea446d96-ef99-443f-9016-f129df2dbe40 -u 1:1e9df414-73af-4202-b931-75a09d065d49 \
-    -u 2:4a27ca99-5e9b-482c-88d4-fc72444e2003 disk >/dev/null
+    -u 3:4d1ba251-4081-40ba-ba65-d6f621312357 -u 2:4a27ca99-5e9b-482c-88d4-fc72444e2003 disk >/dev/null
 dd if=esp of=disk bs=1M seek=1 conv=notrunc,sparse status=none
 dd if=root.fs of=disk bs=1M seek=65 conv=notrunc,sparse status=none
 python3 "$src/extents.py"

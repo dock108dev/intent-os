@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.cloud/linux"
 test -x payload/intent-os/home
 test "$(ls -A payload)" = intent-os
-test "$(ls -A payload/intent-os | LC_ALL=C sort | paste -sd ' ')" = "android-json.jar classes home intent jre windows"
+test "$(ls -A payload/intent-os | LC_ALL=C sort | paste -sd ' ')" = "classes home intent jre json.jar windows"
 test "$(find payload/intent-os/windows -type f | wc -l)" = 36
 test -f payload/intent-os/classes/os/intent/Desktop.class
 umask 022

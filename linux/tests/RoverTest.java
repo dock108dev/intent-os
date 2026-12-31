@@ -24,12 +24,12 @@ public final class RoverTest {
         assert game.goal().contains("2 tiles");
         assert game.hint().contains("Rotate right");
         assert game.remaining() == 3;
-        String chat = game.snapshot(), tap = game.snapshot();
-        game.play(save, "right", tap);
+        String chat = game.snapshot(), pointer = game.snapshot();
+        game.play(save, "right", pointer);
         assert game.play(save, "forward", chat).contains("Choose a fresh move");
-        assert game.play(save, "right", tap).contains("Already saved");
-        assert game.play(save, "left", tap).contains("Choose a fresh move");
-        String reusedId = tap.replace(":0:", ":1:");
+        assert game.play(save, "right", pointer).contains("Already saved");
+        assert game.play(save, "left", pointer).contains("Choose a fresh move");
+        String reusedId = pointer.replace(":0:", ":1:");
         assert game.play(save, "forward", reusedId).contains("Choose a fresh move");
         assert game.play(save, "forward", reusedId.substring(0, reusedId.lastIndexOf(':') + 1))
                 .contains("Choose a fresh move");
@@ -38,11 +38,11 @@ public final class RoverTest {
         String fresh = game.snapshot();
         game.play(save, "forward", fresh);
         assert RoverGame.open(save).state().equals("B2 · East · 1 move left");
-        assert game.play(save, "right", tap).contains("Already saved");
+        assert game.play(save, "right", pointer).contains("Already saved");
         assert game.remaining() == 1;
 
         game = RoverGame.start(save);
-        assert game.play(save, "right", tap).contains("Choose a fresh move");
+        assert game.play(save, "right", pointer).contains("Choose a fresh move");
         game.play(save, "forward", game.snapshot());
         assert game.play(save, "forward", game.snapshot()).contains("Edge");
         assert game.play(save, "warp", game.snapshot()).contains("Unknown");
@@ -52,11 +52,11 @@ public final class RoverTest {
         chat = game.snapshot();
         game.play(save, "right", chat);
         game = RoverGame.open(save);
-        tap = game.snapshot();
-        game.play(save, "forward", tap);
+        pointer = game.snapshot();
+        game.play(save, "forward", pointer);
         assert game.state().equals("B2 · East · 1 move left");
         // Death after writing the temporary file must still expose the previous complete move.
         Files.write(new File(args[0] + ".pending").toPath(), new byte[]{1, 2});
-        System.out.println("Touch/chat order, stale command, hints, session and retry checks passed");
+        System.out.println("Pointer/chat order, stale command, hints, session and retry checks passed");
     }
 }

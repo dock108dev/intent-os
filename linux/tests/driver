@@ -2,13 +2,32 @@
 set -eu
 if [ "$(cat /sys/class/dmi/id/product_serial)" != demo ]; then exec /supervise; fi
 export INTENT_DEMO=1
-/supervise
-/usr/bin/setpriv --reuid=1001 --regid=1001 --clear-groups --no-new-privs /bin/sh -ec '
-    test "$(id -u)" = 1001
+peer() {
+    /usr/bin/setpriv --reuid="$1" --regid="$1" --clear-groups --no-new-privs /bin/sh -ec "$2"
+}
+peer 1001 '
     test ! -x /home/intent
-    test ! -r /home/intent/.local/state/intent-os/balance.json
+    test ! -r /home/ledger/balance.json
     test ! -r "$XAUTHORITY"
     test -x /usr/bin/xdpyinfo
     if xdpyinfo >/dev/null 2>&1; then exit 1; fi
     echo "PASS second UID excluded from state and display"
 '
+peer 1000 '
+    test ! -w /home/ledger
+    test ! -r /home/ledger/balance.json
+    test ! -w /home/ledger/balance.json
+    test ! -r /dev/input/event0
+    test ! -r /dev/vda3
+    echo "PASS Home UID excluded from ledger and raw devices"
+'
+for uid in 1000 1002; do
+    /usr/bin/setpriv --reuid="$uid" --regid="$uid" --clear-groups --no-new-privs /bin/confine /bin/probe
+done
+# Restrict tracing to family/type/protocol. Never trace buffers, exec or key entry.
+strace -f -qq -e trace=socket -o /run/families /supervise
+grep 'socket(' /run/families || :
+if test -e /run/shutdown; then
+    test "$(cat /home/ledger/balance.json)" = 40000
+    echo "PASS independent ledger readback"
+fi

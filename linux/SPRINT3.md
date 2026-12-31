@@ -6,7 +6,7 @@
 
 ## Identity and reproduction
 
-Build [793967cc4570be09dbe6a740d077f45166761872](https://github.com/dock108dev/intent-os/commit/793967cc4570be09dbe6a740d077f45166761872) on merged 767f59b. [Source CI](https://github.com/dock108dev/intent-os/actions/runs/52919570437) passed for Android 28 and 35. The subsequent report, CI checks and host inspection tools are outside both images. Use the exact source commit to rebuild because the builder embeds HEAD. Follow [VM.md](VM.md) with the review branch for the post-build tests.
+Build [793967cc4570be09dbe6a740d077f45166761872](https://github.com/dock108dev/intent-os/commit/793967cc4570be09dbe6a740d077f45166761872) on merged 767f59b. The subsequent report, CI checks and host inspection tools are outside both images. Use the exact source commit to rebuild because the builder embeds HEAD. Follow [VM.md](VM.md) with the review branch for the post-build tests.
 
 | Artifact | SHA-256 |
 |---|---|
@@ -118,7 +118,7 @@ UID 1000 runs Home with cleared groups, no new privileges and a 0700 home and st
 
 ### Network observation
 
-The VM feature compiles out the Android listener, account planner and external browser worker. The launcher closes extra descriptors, prevents core dumps and installs an inherited x86-64 seccomp filter. It allows Unix sockets for X, denies other socket families and blocks io_uring setup. The VM has no NIC. Xorg uses `-nolisten tcp`.
+The VM feature compiles out the development adapters. The launcher closes extra descriptors, prevents core dumps and installs an inherited x86-64 seccomp filter. It allows Unix sockets for X, denies other socket families and blocks io_uring setup. The VM has no NIC. Xorg uses `-nolisten tcp`.
 
 ```bash
 mkdir -p .cloud
@@ -134,7 +134,7 @@ Both default and VM broker suites rejected 15 unsafe structured plans and malfor
 
 The probe verified local IPC and denied IPv4, IPv6, packet and netlink sockets in parent and child. Host `strace -f -e trace=socket,connect` over the confined release-broker test and its children saw zero socket or connect calls. An earlier wider development Xvfb trace counted 14 IPv4, four IPv6 and three netlink attempts, all denied. It included the harness, JVMs and helpers. In the ordinary guest the kernel logged **eight** denied socket creations on the boot with a Home restart and **four** on the second. The regression guest likewise logged eight and four. These are denied attempts, including possible runtime probes. The counts cannot identify payloads or individual processes. Audit rate limits, log truncation, system processes outside the filter and delegation over allowed Unix sockets limit observation. No complete machine-wide egress claim is justified.
 
-The ordinary installed manifest had three standard synthetic windows. The VM build excluded the browser adapter, scenario launcher, Android transport, account provider and test classes. Inspection checked known paths and binary markers. The bundled general-purpose JRE and base OS still contain utilities and libraries. No service exposure or comprehensive dependency audit is implied.
+The ordinary installed manifest had three standard synthetic windows. The VM build excluded the browser adapter, scenario launcher, and test classes. Inspection checked known paths and binary markers. The bundled general-purpose JRE and base OS still contain utilities and libraries. No service exposure or comprehensive dependency audit is implied.
 
 ## Owner review and Sprint 4 handoff
 

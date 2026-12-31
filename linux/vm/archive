@@ -1,0 +1,87 @@
+#!/bin/sh
+# Offline backup and restore. Run only before Home, from the trusted session.
+set -eu
+umask 077
+archive=/run/archive
+key=/run/secret/backup-key
+trap 'rm -f "$key"' EXIT
+mkdir -p "$archive"
+test "$(cat /sys/block/vdb/serial)" = INTENT-ARCHIVE
+test "$(cat /sys/block/vdc/serial)" = INTENT-BACKUP-KEY
+test "$(cat /sys/block/vdb/size)" = 655360
+test "$(cat /sys/block/vdc/size)" = 2048
+digest() {
+    hash=$(sha256sum /dev/vdb)
+    printf '%s' "${hash%% *}"
+}
+# Trust only the separately kept key medium. Check its digest before parsing
+# or mounting an archive. Never import staging files or approval state.
+transfer() {
+    src=$1
+    dst=$2
+    test -s "$src/ledger/balance.json"
+    for dir in intent intent/.local intent/.local/state intent/.local/state/intent-os ledger; do
+        test ! -L "$src/$dir" || exit 1
+    done
+    for name in notes dashboard.txt reviews rover; do
+        file=intent/.local/state/intent-os/$name
+        if test -e "$src/$file"; then
+            test -f "$src/$file" && test ! -L "$src/$file" || exit 1
+            cp "$src/$file" "$dst/$file"
+            /usr/bin/cmp "$src/$file" "$dst/$file"
+        fi
+    done
+    cp "$src/ledger/balance.json" "$dst/ledger/balance.json"
+    /usr/bin/cmp "$src/ledger/balance.json" "$dst/ledger/balance.json"
+    sync
+}
+case "$1" in
+backup)
+    /usr/bin/cmp -n 335544320 /dev/vdb /dev/zero
+    /usr/bin/cmp -n 1048576 /dev/vdc /dev/zero
+    head -c 64 /dev/urandom >"$key"
+    dd if="$key" of=/dev/vdc bs=64 count=1 conv=fsync
+    /usr/bin/cmp -n 64 "$key" /dev/vdc
+    cryptsetup luksFormat --batch-mode --type luks2 --pbkdf argon2id --pbkdf-memory 65536 \
+        --pbkdf-parallel 1 --pbkdf-force-iterations 4 --key-file "$key" /dev/vdb
+    cryptsetup open --key-file "$key" /dev/vdb archive
+    /usr/bin/mke2fs -q -F -t ext4 -m 1 /dev/mapper/archive
+    mount -t ext4 -o nodev,nosuid,noexec /dev/mapper/archive "$archive"
+    mkdir -p "$archive/intent/.local/state/intent-os" "$archive/ledger"
+    transfer /home "$archive"
+    umount "$archive"
+    cryptsetup close archive
+    checksum=$(digest)
+    test "${#checksum}" = 64
+    printf '%s' "$checksum" | dd of=/dev/vdc bs=64 seek=1 conv=fsync
+    test "$checksum" = "$(dd if=/dev/vdc bs=64 skip=1 count=1)"
+    echo 'BACKUP VERIFIED'
+    ;;
+restore)
+    # Only a just-enrolled profile with no previous ordinary session may import.
+    test -f /home/.unused
+    test ! -e /home/intent/.local
+    test "$(cat /home/ledger/balance.json)" = 50000
+    if test "$(digest)" != "$(dd if=/dev/vdc bs=64 skip=1 count=1)"; then
+        echo 'ARCHIVE DIGEST MISMATCH'
+        exit 1
+    fi
+    head -c 64 /dev/vdc >"$key"
+    cryptsetup open --readonly --key-file "$key" /dev/vdb archive
+    mount -t ext4 -o ro,noload,nodev,nosuid,noexec /dev/mapper/archive "$archive"
+    # A crash during import must leave an unusable target, never a partial session.
+    rm /home/.enrolled /home/.unused
+    sync
+    mkdir -p /home/intent/.local/state/intent-os
+    transfer "$archive" /home
+    chown -R 1000:1000 /home/intent
+    chown -R 1002:1002 /home/ledger
+    umount "$archive"
+    cryptsetup close archive
+    sync
+    touch /home/.enrolled
+    sync
+    echo 'RESTORE VERIFIED'
+    ;;
+*) exit 1 ;;
+esac

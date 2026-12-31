@@ -129,7 +129,12 @@ final class RoverGame {
     static RoverGame open(File file) throws IOException {
         if (!file.exists()) return start(file);
         List<String> lines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
-        if (lines.isEmpty()) throw new IOException();
+        if (lines.isEmpty() || lines.size() > 4) throw new IOException();
+        try {
+            if (!UUID.fromString(lines.get(0)).toString().equals(lines.get(0))) throw new IOException();
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException("Invalid game identity");
+        }
         RoverGame game = new RoverGame(lines.get(0));
         for (int i = 1; i < lines.size(); i++) {
             String[] fields = lines.get(i).split(" ");

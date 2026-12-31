@@ -6,7 +6,7 @@ state=${XDG_STATE_HOME:-"$HOME/.local/state"}/intent-os
 mkdir -p "$state"
 cd "$state"
 main=os.intent.Desktop
-cp="$app/classes:$app/android-json.jar"
+cp="$app/classes:$app/json.jar"
 mode=${1:-recording}
 set --
 if [ -f /etc/intent-version ]; then

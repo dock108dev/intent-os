@@ -9,7 +9,7 @@ import javax.swing.*;
 public final class Walkthrough extends Smoke {
     static final Path stage = Path.of("demo-stage");
     static final String east = "B2 · East · 1 move left";
-    static final String[] files = {"notes", "dashboard.txt", "reviews", "rover", "balance.json"};
+    static final String[] files = {"notes", "dashboard.txt", "reviews", "rover"};
     static void require(boolean ok, String why) {
         if (!ok) throw new AssertionError(why);
     }
@@ -93,7 +93,7 @@ public final class Walkthrough extends Smoke {
         request(9,"standard",east); request(4,"standard",east); capture("rover");
         click("Rotate left"); expect("No turning"); expect(east);
         request(10,"standard","No extra move",east);
-        // Freeze a chat command, commit the tap before the event thread takes the answer.
+        // Freeze a chat command, commit the click before the event thread takes the answer.
         ui(() -> {d.input.setText(Desktop.prompts[9]); d.input.postActionEvent(); inspect(d.page,"Forward");});
         waitReply(); expect("Board changed"); expect("Docked");
         Robot keys = new Robot();
@@ -106,7 +106,7 @@ public final class Walkthrough extends Smoke {
         Thread.sleep(500);
         expect("3 moves left");
         request(7,"standard","A2 · East"); click("Forward"); expect(east);
-        System.out.println("PASS both orders, stale tap race, illegal turn, retry");
+        System.out.println("PASS both orders, stale click race, illegal turn, retry");
     }
     static void personal() throws Exception {
         request(14,"standard","Battery reading unavailable","Virtual output · 30%"); capture("device");
@@ -131,10 +131,47 @@ public final class Walkthrough extends Smoke {
     static void checkSaved() throws Exception {
         for (String f : files)
             require(Files.mismatch(Path.of(f), Path.of(f+".before")) == -1, "changed "+f);
-        System.out.println("PASS byte-identical notes, pin, reviews, rover and balance");
+        System.out.println("PASS byte-identical notes, pin, reviews and rover");
+    }
+    static void storagePressure() throws Exception {
+        Path fill = Path.of("pressure");
+        String before = Files.readString(Path.of("reviews"));
+        try {
+            // Only the opt-in image can exercise a full disposable volume.
+            try (var out = Files.newOutputStream(fill, StandardOpenOption.CREATE_NEW)) {
+                byte[] block = new byte[1024 * 1024];
+                for (int i = 0; i < 320; i++) out.write(block);
+                throw new AssertionError("disk limit not reached");
+            } catch (java.io.IOException failure) {
+                require(failure.getMessage().contains("No space left"), "wrong failure");
+            }
+            // A failed large allocation can leave enough blocks for a tiny commit.
+            // Flush deferred allocation and exhaust even single-block writes.
+            try (var tail = new java.io.FileOutputStream(fill.toFile(), true)) {
+                tail.getFD().sync();
+                byte[] block = new byte[4096];
+                for (int i = 0; i < 4096; i++) {
+                    tail.write(block);
+                    tail.getFD().sync();
+                }
+                throw new AssertionError("small allocations still possible");
+            } catch (java.io.IOException failure) {
+                require(failure.getMessage().contains("No space left"), "wrong small write failure");
+            }
+            System.out.println("Remaining usable bytes "+Files.getFileStore(fill).getUsableSpace());
+            request(0,"late","Could not read or save local state");
+            unchanged(before);
+            request(18,"standard","$400");
+            click("Approve withdrawal"); waitReply(); expect("Ledger update failed");
+        } finally {
+            Files.deleteIfExists(fill);
+        }
+        request(19,"standard","$400");
+        request(0,"late","Verified · Nothing new");
+        System.out.println("PASS low storage, unchanged progress, debit refused and retry");
     }
     static void privacy() throws Exception {
-        String marker="SYNTHETIC-TRACE-"+"4782";
+        String marker=String.join("-", "SYNTHETIC", "TRACE", "4782");
         var clipboard=Toolkit.getDefaultToolkit().getSystemClipboard();
         var format=java.awt.datatransfer.DataFlavor.stringFlavor;
         ui(()->{
@@ -164,7 +201,7 @@ public final class Walkthrough extends Smoke {
         require("intent".equals(System.getProperty("user.name")),"unexpected user");
         String phase = Files.exists(stage) ? Files.readString(stage) : "first";
         expect("What’s on your mind?");
-        require(d.frame.isShowing() && d.input.isEnabled() && d.planner.isAlive(),"Home unavailable");
+        require(d.frame.isShowing() && d.input.isEnabled(),"Home unavailable");
         System.out.println("COMPOSER "+phase);
         if (phase.equals("first")) {
             for (String f : files) require(!Files.exists(Path.of(f)), "expected fresh profile");
@@ -175,7 +212,7 @@ public final class Walkthrough extends Smoke {
             for (String f : files) Files.copy(Path.of(f), Path.of(f+".before"));
             Files.writeString(Path.of("reviews.pending"),"{");
             Files.writeString(Path.of("rover.pending"),"incomplete");
-            Files.writeString(Path.of("balance.new"),"1");
+            require(!Files.isReadable(Path.of("/home/ledger/balance.json")), "direct ledger access");
             Files.writeString(stage,"restart");
             System.out.println("INTERRUPT with pending files");
             Runtime.getRuntime().halt(75);
@@ -198,8 +235,12 @@ public final class Walkthrough extends Smoke {
             nav("Home"); click("Pinned dashboard"); expect("SSD cleanup"); capture("after-reboot-pin");
             request(10,"standard","No extra move",east); capture("after-reboot-rover");
             request(9,"standard","Docked at C2");
+            storagePressure();
             privacy();
             Files.writeString(stage,"complete");
+            try(var shots = Files.list(Path.of("."))) {
+                require(shots.filter(p -> p.toString().endsWith(".png")).count() == 19, "incomplete captures");
+            }
             System.out.println("PASS second cold boot and continued operation");
         }
         nav("System"); expect("Installed Linux session"); click("Shut down");

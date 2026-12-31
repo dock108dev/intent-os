@@ -1,34 +1,84 @@
-#!/usr/bin/env bash
-# Run only on a new disposable VM. A failed check leaves logs for diagnosis.
-set -euo pipefail
-cd "$(dirname "$0")/../.."
-name=${1:?Supply an unused disposable name}
-umask 077
-vm=.cloud/linux/vm-$name
-linux/vm/run install "$name"
-for phase in first second; do
-    linux/vm/run demo "$name" --headless | tee "$vm/$phase.log"
-    grep -F 'HOME READY intent offline' "$vm/$phase.log"
-    grep -F 'PASS second UID excluded from state and display' "$vm/$phase.log"
-    grep -F '/dev/vda2 / ext4 rw' "$vm/$phase.log"
-done
-grep -F 'PASS clipboard copy' "$vm/second.log"
-if grep -qF 'SYNTHETIC-TRACE-4782' "$vm/"*.log; then echo 'Marker in serial log' >&2; exit 1; fi
-grep -F 'PASS process recovery' "$vm/first.log"
-grep -F 'PASS second cold boot and continued operation' "$vm/second.log"
-test "$(awk '/DISK BOOT/{print $4}' "$vm"/{first,second}.log | sort -u | wc -l)" = 2
-# Read only the stopped VM's ext4 partition, never mount a guest filesystem.
-cd "$vm"
-mkdir captures
-dd if=disk.raw of=proof.ext4 bs=1M skip=65 count=957 conv=sparse status=none
-trap 'rm -f proof.ext4' EXIT
-for shot in home replay backdated yankees quiet correction stale social remaining partial denied empty \
-            rover device pin bank after-reboot-D after-reboot-pin after-reboot-rover; do
-    debugfs -R "dump /home/intent/.local/state/intent-os/$shot.png captures/$shot.png" proof.ext4
-    test -s "captures/$shot.png"
-done
-debugfs -R 'cat /etc/intent-version' proof.ext4
-debugfs -R 'cat /intent-os/intent' proof.ext4 | cmp - ../regression-intent
-file=classes/os/intent/Desktop.class
-debugfs -R "cat /intent-os/$file" proof.ext4 | cmp - "../payload/intent-os/$file"
-echo "Verified installed broker, Home and captures in $vm"
+#!/usr/bin/env python3
+"""Exercise only the separate regression build. Keep generated input out of logs."""
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import string
+import subprocess
+import sys
+import time
+
+os.umask(0o077)
+os.chdir(Path(__file__).resolve().parents[2])
+if len(sys.argv) != 2 or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", sys.argv[1]):
+    raise SystemExit("Supply an unused disposable name")
+name = sys.argv[1]
+vm = Path(".cloud/linux/vm-" + name)
+phrase = "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(20))
+
+
+def type_hidden(path):
+    # One character at a time through the same virtual keyboard as manual input.
+    with socket.socket(socket.AF_UNIX) as console:
+        console.settimeout(4)
+        console.connect(str(path))
+        for key in [*phrase, "ret"]:
+            data = b""
+            while not data.endswith(b"(qemu) "):
+                chunk = console.recv(4096)
+                if not chunk:
+                    raise SystemExit("Console closed")
+                data += chunk
+            console.sendall(f"sendkey {key} 25\n".encode())
+            time.sleep(.08)
+
+
+def run(action, *args):
+    with subprocess.Popen(["linux/vm/run", action, name, "--headless", *args],
+                          stdout=subprocess.PIPE, text=True) as proc:
+        report = []
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+            report.append(line)
+            if "DEMO FAILED" in line:
+                # Stop this disposable regression VM on a failed assertion.
+                # Never authenticate an unexpected new session after a failed check.
+                with socket.socket(socket.AF_UNIX) as console:
+                    console.settimeout(4)
+                    monitor = max(vm.glob(action + "-*/monitor"), key=lambda p: p.stat().st_mtime_ns)
+                    console.connect(str(monitor))
+                    console.recv(4096)
+                    console.sendall(b"quit\n")
+                continue
+            if line.rstrip().endswith((" ENROLL", " LOCKED")):
+                time.sleep(.6)
+                monitor = max(vm.glob(action + "-*/monitor"), key=lambda p: p.stat().st_mtime_ns)
+                type_hidden(monitor)
+                if action == "enroll":
+                    time.sleep(.6)
+                    type_hidden(monitor)
+        if proc.wait():
+            raise SystemExit(f"{action} failed")
+    return "".join(report)
+
+
+run("install")
+run("enroll", "--key-disk", str(vm.parent / (name + "-test-recovery.raw")))
+boots = set()
+for phase in ("first", "second"):
+    log = run("demo")
+    (vm / (phase + ".log")).write_text(log)
+    for required in ("PASS second UID", "PASS Home UID", "PASS independent ledger",
+                     "PROFILE SEALED", "HOME READY intent offline"):
+        if required not in log:
+            raise SystemExit("Missing " + required)
+    if "SYNTHETIC-TRACE-4782" in log or "UNLOCK REFUSED" in log:
+        raise SystemExit("Unexpected disclosure or credential failure")
+    boots.add(re.search(r"DISK BOOT (\S+)", log)[1])
+if len(boots) != 2 or "PASS clipboard copy" not in log or "PASS low storage" not in log:
+    raise SystemExit("Missing second boot evidence")
+marker = vm / "deletion-control"
+marker.write_text("SYNTHETIC-TRACE-4782")
+subprocess.run(["linux/vm/inspect", name, "--regression", "--marker-file", marker], check=True)

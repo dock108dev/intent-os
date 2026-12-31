@@ -13,15 +13,15 @@ fetch() {
 }
 fetch jre.tar.gz https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz \
     18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0
-fetch android-json.jar https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar \
-    dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79
+fetch json.jar https://repo.maven.apache.org/maven2/org/json/json/20261213/json-20261213.jar \
+    a7c05b8479650a14f0cd84efc117682b942d911306960c078f4c4d2cfec31a5c
 cargo build --locked --release --manifest-path controller/Cargo.toml
 install controller/target/release/intent linux/home "$app/"
-install -m644 "$L/android-json.jar" "$app/"
+install -m644 "$L/json.jar" "$app/"
 mkdir -p "$app"/{jre,classes}
 tar -xzf "$L/jre.tar.gz" --strip-components=1 -C "$app/jre"
-java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 21 -target 21 -cp "$app/android-json.jar" \
-    -d "$app/classes" android/src/os/intent/{ReviewStore,RoverGame}.java linux/*.java
+java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 21 -target 21 -cp "$app/json.jar" \
+    -d "$app/classes" linux/*.java
 if [[ ${1:-} == --reuse ]]; then
     cp -r "$L/payload/intent-os/windows" "$app/"
 else
@@ -35,3 +35,4 @@ if [[ -d $L/payload ]]; then
     mv "$L/payload" "$old/"
 fi
 mv "$stage" "$L/payload"
+sha256sum linux/*.java linux/home linux/record.py sources/*.py .cloud/linux/payload/intent-os/json.jar >"$L/home-inputs.sha256"

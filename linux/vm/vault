@@ -1,0 +1,115 @@
+#!/bin/sh
+# Trusted console only. All transient key files are under root-only tmpfs.
+set -eu
+umask 077
+export PATH=/bin
+device=/dev/vda3
+key=/run/secret/input
+recovery=/run/secret/recovery
+mkdir -p /run/secret
+trap 'rm -f /run/secret/*' EXIT
+chvt 2
+exec 3>/dev/tty2
+show() { printf '%s\n' "$@" >&3; }
+prompt() {
+    rm -f "$key"
+    show "$1"
+    if ! guard "$key"; then
+        show 'Use 12 to 128 bytes. Input stays hidden.'
+        return 1
+    fi
+}
+newpass() {
+    while true; do
+        prompt 'Choose a local passphrase (12 to 128 bytes)' || continue
+        mv "$key" "$key.first"
+        if prompt 'Repeat your passphrase' && cmp -s "$key" "$key.first"; then
+            rm -f "$key.first"
+            return
+        fi
+        show 'Passphrases did not match. Try again.'
+    done
+}
+# Fix the memory and iteration cost across software-emulated CPUs.
+format() {
+    cryptsetup "$@" --batch-mode --pbkdf argon2id --pbkdf-memory 65536 \
+        --pbkdf-parallel 1 --pbkdf-force-iterations 4
+}
+open_profile() {
+    cryptsetup open --type luks2 --key-file "$key" "$device" profile
+}
+printf '\033[2J\033[H\033[3J' >&3
+show 'Intent OS     /     Offline laptop' ''
+case "$1" in
+enroll)
+    test "$(cat /sys/block/vdb/serial)" = INTENT-NEW-KEY
+    test "$(cat /sys/block/vdb/size)" = 2048
+    test "$(cat /sys/block/vda/vda3/size)" = 655360
+    show 'Checking fresh storage...'
+    /usr/bin/cmp -n 335544320 "$device" /dev/zero
+    /usr/bin/cmp -n 1048576 /dev/vdb /dev/zero
+    echo ENROLL
+    show 'Save the separate recovery disk offline. Losing both keys loses this profile.'
+    newpass
+    show 'Securing storage. Keep the VM running.'
+    head -c 64 /dev/urandom >"$recovery"
+    dd if="$recovery" of=/dev/vdb bs=64 count=1 conv=fsync
+    /usr/bin/cmp -n 64 "$recovery" /dev/vdb
+    format luksFormat --type luks2 --key-file "$key" "$device"
+    format luksAddKey --key-slot 1 --key-file "$key" "$device" "$recovery"
+    cryptsetup open --test-passphrase --key-file "$recovery" "$device"
+    open_profile
+    /usr/bin/mke2fs -q -F -t ext4 -m 1 /dev/mapper/profile
+    mount -t ext4 -o nodev,nosuid,noexec /dev/mapper/profile /home
+    mkdir /home/intent /home/ledger
+    printf 50000 >/home/ledger/balance.json
+    chown -R 1000:1000 /home/intent
+    chown -R 1002:1002 /home/ledger
+    touch /home/.unused
+    sync
+    touch /home/.enrolled
+    sync
+    umount /home
+    cryptsetup close profile
+    show 'Enrollment complete. Detach recovery media and boot normally.'
+    echo 'ENROLLMENT COMPLETE'
+    ;;
+recover)
+    test "$(cat /sys/block/vdb/serial)" = INTENT-RECOVERY
+    head -c 64 /dev/vdb >"$recovery"
+    cryptsetup open --test-passphrase --key-slot 1 --key-file "$recovery" "$device"
+    show 'Recovery disk verified. Replace the local passphrase.'
+    echo RECOVERY
+    newpass
+    if cryptsetup luksDump "$device" | grep -q '^  0: luks2'; then
+        cryptsetup luksKillSlot --batch-mode --key-file "$recovery" "$device" 0
+    fi
+    format luksAddKey --key-slot 0 --key-file "$recovery" "$device" "$key"
+    cryptsetup open --test-passphrase --key-slot 0 --key-file "$key" "$device"
+    echo 'RECOVERY COMPLETE'
+    ;;
+unlock)
+    if ! cryptsetup isLuks --type luks2 "$device"; then
+        show 'No readable profile. Enroll only on a fresh disk or restore a backup.'
+        sleep 4
+        exit 1
+    fi
+    show 'Locked   /   Enter your local passphrase to open Home.' \
+         'Forgot it? Power off and use your separate recovery disk.'
+    echo LOCKED
+    until prompt 'Passphrase (hidden)' && open_profile; do
+        rm -f "$key"
+        show 'Could not unlock. Check your passphrase or recovery disk.'
+        echo 'UNLOCK REFUSED'
+        sleep 2
+    done
+    rm -f "$key"
+    mount -t ext4 -o nodev,nosuid,noexec /dev/mapper/profile /home
+    test -f /home/.enrolled
+    test -s /home/ledger/balance.json
+    show 'Opening Home...'
+    df -k /home
+    echo UNLOCKED
+    ;;
+*) exit 1 ;;
+esac
