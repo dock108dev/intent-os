@@ -8,7 +8,7 @@ vm=.cloud/linux/vm-$name
 linux/vm/run install "$name"
 for phase in first second; do
     linux/vm/run demo "$name" --headless | tee "$vm/$phase.log"
-    grep -F 'HOME READY intent recording' "$vm/$phase.log"
+    grep -F 'HOME READY intent offline' "$vm/$phase.log"
     grep -F 'PASS second UID excluded from state and display' "$vm/$phase.log"
     grep -F '/dev/vda2 / ext4 rw' "$vm/$phase.log"
 done
@@ -28,7 +28,7 @@ for shot in home replay backdated yankees quiet correction stale social remainin
     test -s "captures/$shot.png"
 done
 debugfs -R 'cat /etc/intent-version' proof.ext4
-debugfs -R 'cat /intent-os/intent' proof.ext4 | cmp - ../vm-target/release/intent
+debugfs -R 'cat /intent-os/intent' proof.ext4 | cmp - ../regression-intent
 file=classes/os/intent/Desktop.class
 debugfs -R "cat /intent-os/$file" proof.ext4 | cmp - "../payload/intent-os/$file"
 echo "Verified installed broker, Home and captures in $vm"

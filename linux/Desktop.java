@@ -13,7 +13,7 @@ import org.json.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static javax.swing.BoxLayout.Y_AXIS;
 
-/** Linux fixture session. Only Swing's event thread publishes user-visible state. */
+/** Linux session. Only Swing's event thread publishes user-visible state. */
 public final class Desktop {
     static final String[] prompts = {
         "Review the replay.",
@@ -120,9 +120,9 @@ public final class Desktop {
         nav(rail,"Examples",this::examples);
         nav(rail,"System",this::system);
         rail.add(Box.createVerticalGlue());
-        rail.add(label("FIXTURE   /   LINUX",12,mint,true));
+        rail.add(label(vm?"LOCAL AI   /   LINUX":"FIXTURE   /   LINUX",12,mint,true));
         rail.add(Box.createVerticalStrut(6));
-        rail.add(label(mode.equals("browser")?"Playwright · Synthetic":"Recorded · Offline",14,Color.WHITE,false));
+        rail.add(label(vm?"Word model · Offline":mode.equals("browser")?"Playwright · Synthetic":"Recorded · Offline",14,Color.WHITE,false));
         JScrollPane railScroll=new JScrollPane(rail);
         railScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         railScroll.setBorder(null);
@@ -140,7 +140,8 @@ public final class Desktop {
         pick.add(label("Next check",13,muted,false));
         scene.setFont(font(14,true));
         pick.add(scene);
-        top.add(pick,BorderLayout.EAST);
+        if(!vm) top.add(pick,BorderLayout.EAST);
+        else top.add(label("Offline   ·   Saved data only",13,muted,true),BorderLayout.EAST);
         main.add(top,BorderLayout.NORTH);
         scroll.setBorder(null);
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -150,7 +151,7 @@ public final class Desktop {
         foot.setOpaque(false);
         if(vm) input.setTransferHandler(new TransferHandler(){});
         input.setFont(font(16,false));
-        input.setToolTipText("Type a request from Examples, then press Enter");
+        input.setToolTipText(vm?"Ask in your own words, then press Enter":"Type a request from Examples, then press Enter");
         input.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0xb5cccc)),
                 new EmptyBorder(15,14,15,14)));
         input.getAccessibleContext().setAccessibleName("Intent");
@@ -269,7 +270,8 @@ public final class Desktop {
     void done() { primary("Done",this::home); }
     void home() {
         start("What’s on your mind?");
-        text("Pick a request or type one from Examples. All stories use fictional data.");
+        text(vm?"Ask in your own words. Save a note, change the volume or pick up your game."
+                :"Pick a request or type one from Examples. All stories use fictional data.");
         for (int i=0;i<4;i++) {
             int n=i;
             JButton b=button(new String[]{"Review local bulletins","Catch up on the Yankees",
@@ -308,6 +310,12 @@ public final class Desktop {
             text("Intent Home   /   " + Files.readString(Path.of("/etc/intent-version")).strip());
             text(battery());
             text("Audio uses a virtual mixer. All recordings and funds are fictional. Your history stays on the VM disk.");
+            text(mixerStatus());
+            action("Restart Home",()->{
+                // Reset the entire session and invalidate pending approvals.
+                planner.destroyForcibly().waitFor();
+                System.exit(75);
+            });
             action("Clear saved activity…",()->{
                 start("Clear saved activity?");
                 text("Delete notes, the pinned dashboard, reviews and the rover game from Home. Your fictional balance stays unchanged.");
@@ -331,7 +339,8 @@ public final class Desktop {
     }
     void examples() {
         start("Examples");
-        text("Choose a prompt to edit it, then press Enter. The volume example changes your real output level.");
+        text(vm?"Edit an example or ask your own question. Volume uses a virtual mixer."
+                :"Choose a prompt to edit it, then press Enter. The volume example changes your real output level.");
         for(String s:prompts) {
             JButton b=button(s,Color.WHITE,ink,()->{input.setText(s);input.requestFocusInWindow();});
             b.setToolTipText(s);
@@ -365,7 +374,7 @@ public final class Desktop {
             done();
             return;
         }
-        for(String example:prompts) {
+        if(!vm) for(String example:prompts) {
             if(example.replaceFirst("[.?!]$","").equalsIgnoreCase(prompt.replaceFirst("[.?!]$",""))) {
                 prompt=example;
                 break;
@@ -403,6 +412,7 @@ public final class Desktop {
         frame.dispose();
     }
     void dispatch(JSONObject req,String token) throws Exception {
+        long started=System.nanoTime();
         long id=++generation;
         busy=true;
         send.setText(req.has("approve")?"Saving…":"Stop");
@@ -418,7 +428,7 @@ public final class Desktop {
                     SwingUtilities.invokeLater(()->{
                         if(id==generation) {start("Checking…");text("Stop cancels this check without changing your review.");}
                     });
-                    Process p=child("window",r.getString("review"),next,mode);
+                    Process p=child("window",r.getString("review"),next,vm?"recording":mode);
                     reading=p;
                     try {
                         if(id!=generation) p.getOutputStream().close();
@@ -429,7 +439,7 @@ public final class Desktop {
                         reading=null;
                         p.destroy();
                     }
-                } else if(r.has("rover")) {
+                } else if(!vm && r.has("rover")) {
                     Thread.sleep(350); // Keep the board interactive during fixture planning.
                 }
                 JSONObject reply=r;
@@ -437,6 +447,11 @@ public final class Desktop {
                     if(id!=generation) return;
                     ready();
                     safe(()->render(reply,token));
+                    if(vm) {
+                        page.paintImmediately(page.getVisibleRect());
+                        Toolkit.getDefaultToolkit().sync();
+                        System.out.println("HOME RESPONSE ms="+(System.nanoTime()-started)/1000000);
+                    }
                 });
             } catch(Exception e) {
                 SwingUtilities.invokeLater(()->{
@@ -520,21 +535,27 @@ public final class Desktop {
         }
         return "Battery reading unavailable";
     }
+    String mixerStatus() {
+        try {
+            var read = new ProcessBuilder("/usr/bin/amixer","-c","0","sget","Master").start();
+            if (!read.waitFor(4,TimeUnit.SECONDS) || read.exitValue()!=0) {
+                read.destroyForcibly();
+            } else {
+                String output = new String(read.getInputStream().readAllBytes(), UTF_8);
+                var level=java.util.regex.Pattern.compile("\\[([0-9]{1,3})%\\]").matcher(output);
+                if(level.find()) return "Virtual output · "+level.group(1)+"%";
+            }
+        } catch(Exception ignored) {}
+        return "Virtual output could not be verified.";
+    }
     String volume(int percent) {
         try {
             if (vm) {
                 var mixer = new ProcessBuilder("/usr/bin/amixer", "-c", "0", "sset",
                         "Master", percent + "%").start();
                 if (mixer.waitFor(4, TimeUnit.SECONDS) && mixer.exitValue() == 0) {
-                    // Read back from a separate ALSA process, independent of the setter.
-                    var read = new ProcessBuilder("/usr/bin/amixer","-c","0","sget","Master").start();
-                    if (!read.waitFor(4,TimeUnit.SECONDS) || read.exitValue()!=0) {
-                        read.destroyForcibly();
-                        return "Virtual output could not be verified.";
-                    }
-                    String output = new String(read.getInputStream().readAllBytes(), UTF_8);
-                    if (output.contains("[" + percent + "%]"))
-                        return "Virtual output · " + percent + "%";
+                    String actual=mixerStatus();
+                    if(actual.equals("Virtual output · "+percent+"%")) return actual;
                 } else mixer.destroyForcibly();
                 return "Virtual output could not be verified.";
             }

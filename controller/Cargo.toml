@@ -11,3 +11,4 @@ libc = "0.2"
 
 [features]
 vm = []
+regression = ["vm"]

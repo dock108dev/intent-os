@@ -1,5 +1,5 @@
 #!/bin/busybox sh
-# Installed PID 1 for the single-user, networkless fixture VM.
+# Installed PID 1 for the single-user, offline VM.
 set -eu
 export PATH=/bin LANG=C.UTF-8
 /bin/busybox --install -s /bin
@@ -19,6 +19,7 @@ grep ' / ' /proc/mounts
 cat /sys/block/vda/serial
 echo
 df -k /
+sha256sum /intent-os/words.json || echo "Model unavailable"
 sha256sum /intent-os/intent /intent-os/classes/os/intent/Desktop.class
 /usr/lib/systemd/systemd-udevd --daemon
 udevadm trigger --subsystem-match=input --action=add
@@ -31,8 +32,25 @@ chmod 600 "$XAUTHORITY"
 xauth add :0 . "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 chown 1000:1000 "$XAUTHORITY"
 cd /
+# Aggregate system observations without recording prompts or the process list.
+(
+    touch /run/memory-kib
+    while true; do
+        awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {m=t-$2}
+             FILENAME=="/run/memory-kib" {n=$1; peak=$2}
+             END {print n+1, (m>peak ? m : peak), m}' /proc/meminfo /run/memory-kib >/run/sample
+        mv /run/sample /run/memory-kib
+        sleep 1
+    done
+) &
+sampler=$!
+head -1 /proc/stat
 xinit /start-home -- /usr/lib/xorg/Xorg :0 vt1 -auth "$XAUTHORITY" -nolisten tcp -s 0 -dpms -extension GLX
 echo "SESSION CLOSED"
+kill "$sampler"
+wait "$sampler" || true
+head -1 /proc/stat
+awk '{print "SAMPLED guest memory peak KiB", $2, "samples", $1, "last", $3}' /run/memory-kib
 dmesg | awk '/type=1326/ && /syscall=41 / {n++} END {print "AUDIT socket denials observed", n+0}'
 sync
 mount -o remount,ro /

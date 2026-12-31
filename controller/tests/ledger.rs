@@ -12,10 +12,19 @@ fn death_before_commit_and_unread_receipt() {
     let dir = std::env::current_dir()
         .unwrap()
         .join(format!("target/death-{}", std::process::id()));
-    fs::create_dir(&dir).unwrap();
+    fs::create_dir_all(&dir).unwrap();
+    #[cfg(feature = "vm")]
+    {
+        fs::copy(env!("CARGO_BIN_EXE_intent"), dir.join("intent")).unwrap();
+        fs::copy("model/words.json", dir.join("words.json")).unwrap();
+    }
     let ledger = dir.join("balance.json");
     let start = || {
-        Command::new(env!("CARGO_BIN_EXE_intent"))
+        #[cfg(feature = "vm")]
+        let executable = dir.join("intent");
+        #[cfg(not(feature = "vm"))]
+        let executable = env!("CARGO_BIN_EXE_intent");
+        Command::new(executable)
             .arg("desktop")
             .current_dir(&dir)
             .stdin(Stdio::piped())

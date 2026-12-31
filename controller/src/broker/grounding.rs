@@ -2,7 +2,7 @@
 // literal request. A plausible class or a well-formed plan alone is insufficient.
 use super::{Action, Game};
 
-fn note(prompt: &str) -> Option<&str> {
+pub(super) fn note(prompt: &str) -> Option<&str> {
     let lower = prompt.to_ascii_lowercase();
     let skip = if lower.starts_with("please ") { 7 } else { 0 };
     for prefix in [
@@ -11,6 +11,13 @@ fn note(prompt: &str) -> Option<&str> {
         "make a note that",
         "make a note",
         "save a note",
+        "save note",
+        "write a note",
+        "add a note",
+        "take note",
+        "keep a note",
+        "make a memo",
+        "note down",
         "save this note",
         "jot down",
         "note that",
@@ -30,7 +37,7 @@ fn note(prompt: &str) -> Option<&str> {
 
 // Accept a single decimal literal without signs, exponents or grouping.
 // Reject precision loss rather than rounding what was requested.
-fn cents(amount: &str) -> Option<u32> {
+pub(super) fn cents(amount: &str) -> Option<u32> {
     let (whole, fraction) = amount.split_once('.').unwrap_or((amount, "00"));
     if whole.is_empty()
         || !whole.bytes().all(|b| b.is_ascii_digit())
@@ -86,7 +93,7 @@ pub(super) fn allows(prompt: &str, actions: &[Action]) -> bool {
                 };
                 let amount = literal.strip_prefix('$').unwrap_or(literal);
                 let vocabulary = "please i would like to can you withdraw withdrawal from my \
-                    fictional bank abc take out dollars make a of connect and cash";
+                    fictional bank abc take out dollars make a of connect and cash get demo";
                 let requested = has("withdraw") || has("withdrawal") || (has("take") && has("out"));
                 if !requested
                     || !(literal.starts_with('$') || has("dollars"))
@@ -102,7 +109,7 @@ pub(super) fn allows(prompt: &str, actions: &[Action]) -> bool {
                 };
                 let value = literal.strip_suffix('%').unwrap_or(literal);
                 let vocabulary="show me my battery level and turn media volume down up to about \
-                    percent please set change adjust bring the speaker sound output audio can you we lower raise";
+                    percent please set change adjust bring the speaker sound output audio can you we lower raise music at put";
                 if !(has("volume") || has("audio") || has("sound"))
                     || !(literal.ends_with('%') || has("percent"))
                     || !value.bytes().all(|b| b.is_ascii_digit())

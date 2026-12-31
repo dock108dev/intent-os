@@ -1,4 +1,6 @@
 mod grounding;
+#[cfg(feature = "vm")]
+pub mod local;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -69,6 +71,7 @@ pub enum Request {
     Decide { id: String, approve: bool },
 }
 
+#[cfg(any(not(feature = "vm"), test))]
 pub fn fixture(prompt: &str) -> Result<String, String> {
     use Action::*;
     let actions = match prompt {

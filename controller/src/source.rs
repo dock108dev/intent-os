@@ -110,6 +110,10 @@ fn catalog(view: &str) -> Result<&str, String> {
 // share the Android worker and EOF cancellation. USB playback is self-contained.
 pub fn desktop(view: &str, scene: &str, mode: &str) -> Result<Value, String> {
     let source = catalog(view)?;
+    #[cfg(all(feature = "vm", not(feature = "regression")))]
+    if scene != "standard" {
+        return Err(FAILED.into());
+    }
     if !matches!(
         scene,
         "standard"

@@ -1,83 +1,26 @@
 // Build-host experiment only. No authorization or effects.
 // Compare two learned nearest-centroid models on identical prompts.
-use serde::{Deserialize, Serialize};
+#[path = "../src/words.rs"]
+mod words;
 use std::{
     collections::{BTreeMap, BTreeSet},
     hint::black_box,
     time::Instant,
 };
-
-type Vector = BTreeMap<String, f64>;
-#[derive(Serialize, Deserialize)]
-struct Model {
-    weights: BTreeMap<String, Vector>,
-    idf: Vector,
-    chars: bool,
-}
-
+use words::{features, normalize, Model, Vector};
+const BASE: &str = include_str!("intents.tsv");
+const EXTRA: &str = include_str!("../model/additional.tsv");
 fn rows(data: &str) -> impl Iterator<Item = (&str, &str)> {
-    data.lines().flat_map(|line| {
+    data.lines().filter(|s| !s.is_empty()).flat_map(|line| {
         let (label, samples) = line.split_once('\t').unwrap();
         samples.split('|').map(move |s| (label, s))
     })
 }
 
-fn features(text: &str, chars: bool) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    for w in text
-        .to_ascii_lowercase()
-        .split(|c: char| !c.is_ascii_alphabetic())
-    {
-        if w.len() < 2
-            || matches!(
-                w,
-                "the"
-                    | "my"
-                    | "and"
-                    | "to"
-                    | "can"
-                    | "you"
-                    | "is"
-                    | "please"
-                    | "me"
-                    | "what"
-                    | "how"
-                    | "of"
-                    | "in"
-                    | "on"
-                    | "that"
-                    | "do"
-                    | "show"
-                    | "could"
-                    | "it"
-                    | "this"
-                    | "for"
-            )
-        {
-            continue;
-        }
-        out.insert(w.into());
-        if chars {
-            let s = format!("^{w}$");
-            for i in 0..s.len() - 2 {
-                out.insert(format!(":{}", &s[i..i + 3]));
-            }
-        }
-    }
-    out
-}
-
-fn normalize(v: &mut Vector) {
-    let norm = v.values().map(|n| n * n).sum::<f64>().sqrt();
-    for value in v.values_mut() {
-        *value /= norm;
-    }
-}
-
 impl Model {
-    fn train(chars: bool) -> Self {
+    fn train(chars: bool, data: &str) -> Self {
         let mut weights = BTreeMap::<String, Vector>::new();
-        for (label, text) in rows(include_str!("intents.tsv")) {
+        for (label, text) in rows(data) {
             let v = weights.entry(label.into()).or_default();
             for key in features(text, chars) {
                 *v.entry(key).or_default() += 1.;
@@ -104,37 +47,16 @@ impl Model {
             chars,
         }
     }
-    fn predict(&self, text: &str) -> &str {
-        let mut v = Vector::new();
-        for key in features(text, self.chars) {
-            if let Some(n) = self.idf.get(&key) {
-                v.insert(key, *n);
-            }
-        }
-        normalize(&mut v);
-        let mut scores: Vec<_> = self
-            .weights
-            .iter()
-            .map(|(label, w)| {
-                let similarity = v
-                    .iter()
-                    .map(|(k, x)| x * w.get(k).unwrap_or(&0.))
-                    .sum::<f64>();
-                (similarity, label)
-            })
-            .collect();
-        scores.sort_by(|a, b| b.0.total_cmp(&a.0));
-        if scores[0].0 < 0.15 || scores[0].0 - scores[1].0 < 0.05 {
-            "reject"
-        } else {
-            scores[0].1
-        }
-    }
 }
-
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--train") {
+        let trained = Model::train(false, &format!("{BASE}\n{EXTRA}"));
+        let bytes = serde_json::to_vec(&trained).unwrap();
+        std::io::Write::write_all(&mut std::io::stdout(), &bytes).unwrap();
+        return;
+    }
     for chars in [false, true] {
-        let model = Model::train(chars);
+        let model = Model::train(chars, BASE);
         let data = serde_json::to_vec(&model).unwrap();
         let start = Instant::now();
         let model: Model = serde_json::from_slice(&data).unwrap();

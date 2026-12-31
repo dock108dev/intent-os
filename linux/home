@@ -10,6 +10,7 @@ cp="$app/classes:$app/android-json.jar"
 mode=${1:-recording}
 set --
 if [ -f /etc/intent-version ]; then
+    mode=offline
     set -- -XX:TieredStopAtLevel=1 -XX:+DisableAttachMechanism -XX:-CreateCoredumpOnCrash -XX:ErrorFile=/dev/null
 fi
 exec "$app/jre/bin/java" "$@" -Xmx192m -Dawt.useSystemAAFontSettings=on \

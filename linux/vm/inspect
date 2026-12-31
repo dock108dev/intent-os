@@ -60,7 +60,19 @@ with tempfile.TemporaryDirectory(dir=vm) as work:
     if any(x in broker for x in [b"CODEX_HOME", b".cloud/key", b"127.0.0.1:38761", b"sources/read.py"]):
         raise SystemExit("Development adapter marker in installed broker")
     if b"Fixture mode supports" in broker:
-        print("FIXTURE PLANNER PRESENT. Ineligible for offline inference acceptance.")
+        raise SystemExit("Unexpected fixture planner")
+    weights = read("/intent-os/words.json")
+    digest = hashlib.sha256(weights).hexdigest()
+    reference = (Path("../../controller/model/words.sha256").read_text().split()[0])
+    if digest != reference or digest.encode() not in broker:
+        raise SystemExit("Model integrity mismatch")
+    print("Verified model", digest, len(weights), "bytes")
+    if not args.regression and query("stat /intent-os/windows/replay-slow.json") is not None:
+        raise SystemExit("Unexpected synthetic control")
+    for name in ("yankees", "social", "replay"):
+        read(f"/intent-os/windows/{name}-standard.json")
+        if not args.regression and query(f"stat /intent-os/windows/{name}-partial.json") is not None:
+            raise SystemExit("Unexpected regression window")
     for path in ["/.cloud", "/intent-os/.cloud", "/usr/bin/python3", "/usr/bin/chromium",
                  "/usr/lib/xorg/Xorg.wrap", "/home/intent/.ssh"]:
         if query("stat " + path) is not None:

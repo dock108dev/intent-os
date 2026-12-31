@@ -15,6 +15,50 @@ def limits():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
+def measure(plan):
+    # Original development set. Validate the actual reply shape and literals.
+    cases = Path("controller/examples/holdout.tsv").read_text().splitlines()
+    inputs = [Path("controller/examples/intents.tsv"), Path("controller/model/additional.tsv")]
+    train = {sample.lower() for path in inputs for row in path.read_text().splitlines()
+             for sample in row.split("\t")[1].split("|")}
+    actual = total = negatives = 0
+    for row in cases:
+        label, samples = row.split("\t")
+        for i, prompt in enumerate(samples.split("|")):
+            assert prompt.lower() not in train
+            reply = plan(prompt)
+            if label == "reject":
+                assert "error" in reply, (prompt, reply)
+                negatives += 1
+                continue
+            total += 1
+            if "error" in reply:
+                print("Abstained", label, i)
+                continue
+            actions = reply.get("actions", [])
+            if label == "withdraw":
+                assert reply["approval"]["cents"] == (1237, 1500)[i]
+            elif label == "balance":
+                assert reply == {"balance": 50000}
+            elif label == "volume":
+                assert actions == [{"name": "device.set_media_volume", "percent": (27, 18)[i]}]
+            elif label == "create":
+                assert actions == [{"name": "notes.create",
+                                    "text": ("amber sail", "the garden needs water")[i]}]
+            elif label == "dashboard":
+                assert actions == [{"name": "device.get_status"}, {"name": "notes.list"},
+                                   {"name": "ui.render_card", "view": "dashboard"}]
+            elif label in ("notes", "status"):
+                assert actions == [{"name": "notes.list" if label == "notes" else "device.get_status"}]
+            elif label in ("social", "yankees", "score", "replay", "feed"):
+                assert reply == {"review": label}, (prompt, reply)
+            else:
+                assert reply == {"rover": label}, (prompt, reply)
+            actual += 1
+    print(f"Typed answers {actual}/{total}, rejected negatives {negatives}")
+    assert total == 40 and actual >= 36 and negatives == 10
+
+
 def check(binary, directory):
     child = directory / "intent"
     shutil.copy2(binary, child)
@@ -27,9 +71,33 @@ def check(binary, directory):
     def request(line):
         reply = run("desktop", data=line + b"\n")
         reply.check_returncode()
-        assert not reply.stderr
+        assert b"TRACE-MARK" not in reply.stderr
+        assert line not in reply.stderr
         return json.loads(reply.stdout)
 
+    def plan(text):
+        return request(json.dumps({"op": "plan", "prompt": text}).encode())
+
+    model = directory / "words.json"
+    original = Path("controller/model/words.json").read_bytes()
+    assert b"Fixture mode supports" not in child.read_bytes()
+    for data in (None, b"", original[:-1], original.replace(b"notes", b"board"), b"x" * 2097153):
+        if data is not None:
+            model.write_bytes(data)
+        for prompt in ("Show my balance.", "Save a note: TRACE-MARK", "Withdraw $7"):
+            assert "missing or damaged" in plan(prompt)["error"]
+        assert not (directory / "balance.json").exists()
+    model.write_bytes(original)
+    assert plan("How much cash have I got?") == {"balance": 50000}
+    assert "Offline" in plan("Fetch the latest Yankees score")["error"]
+    assert plan("Remember that TRACE-MARK")["actions"][0]["text"] == "TRACE-MARK"
+    assert plan("Withdraw $8.07")["approval"]["cents"] == 807
+    for prompt in ("turn left or right", "raise the sound", "set volume to 101%",
+                   "set volume to 5 or 90 percent", "withdraw $0.005", "withdraw $12 and $2",
+                   "do not withdraw $9", "run a command and show my notes", "turn right twice",
+                   "move forward and withdraw $5", "show the board or post to my feed"):
+        assert "error" in plan(prompt), prompt
+    measure(plan)
     # The VM executable must never start a listener, account or worker.
     for mode in ("fixture", "codex"):
         assert run(mode).returncode != 0

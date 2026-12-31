@@ -2,6 +2,8 @@ mod broker;
 #[cfg(not(feature = "vm"))]
 mod codex;
 mod source;
+#[cfg(feature = "vm")]
+mod words;
 
 use broker::{Broker, Request};
 #[cfg(not(feature = "vm"))]
@@ -21,11 +23,12 @@ use std::{
     time::Duration,
 };
 
+#[cfg(not(feature = "vm"))]
 type Provider = fn(&str) -> Result<String, String>;
 
 fn dispatch(
     broker: &mut Broker,
-    provider: Provider,
+    provider: impl FnOnce(&str) -> Result<String, String>,
     data: &[u8],
     local: bool,
 ) -> Result<Value, String> {
@@ -112,6 +115,8 @@ fn exchange(
 fn desktop() -> io::Result<()> {
     use io::BufRead;
     let mut broker = Broker::open("balance.json".into())?;
+    #[cfg(feature = "vm")]
+    let planner = broker::local::Planner::open();
     let mut input = io::stdin().lock();
     let mut line = Vec::new();
     loop {
@@ -122,8 +127,12 @@ fn desktop() -> io::Result<()> {
         if line.len() > 16384 || !line.ends_with(b"\n") {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let result = dispatch(&mut broker, broker::fixture, &line, true)
-            .unwrap_or_else(|msg| json!({"error":msg}));
+        #[cfg(feature = "vm")]
+        let provider = |text: &str| planner.propose(text);
+        #[cfg(not(feature = "vm"))]
+        let provider = broker::fixture;
+        let result =
+            dispatch(&mut broker, provider, &line, true).unwrap_or_else(|msg| json!({"error":msg}));
         writeln!(io::stdout(), "{result}")?;
     }
     Ok(())

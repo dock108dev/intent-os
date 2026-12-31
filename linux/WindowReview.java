@@ -31,6 +31,7 @@ final class WindowReview {
         if(baseline && ReviewStore.complete(w)) {
             if(view.equals("feed") && !all.isEmpty()) { post(0); return; }
             h.start(view.equals("score")?"Score lookup":"Feed · Empty");
+            h.caption("Saved synthetic data · "+w.getString("observed")+" · No live updates");
             h.text(w.getString("summary"));
             if(!all.isEmpty()) h.action("Scoring log",()->details(all));
             h.done();
@@ -109,6 +110,7 @@ final class WindowReview {
     }
     void post(int i) {
         h.start("Feed   /   "+(i+1)+" of "+all.size());
+        h.caption("Saved synthetic data · "+w.optString("observed")+" · No live updates");
         item(all.get(i));
         if(i+1<all.size()) h.action("Next post",()->post(i+1));
         h.done();

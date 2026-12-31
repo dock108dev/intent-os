@@ -5,7 +5,10 @@ cd "$(dirname "$0")/../.."
 src=$PWD/linux/vm
 [[ $# == 0 || ( $# == 1 && $1 == --regression ) ]] || { echo "Usage: linux/vm/image [--regression]" >&2; exit 1; }
 if [[ -x .cloud/cargo/bin/cargo ]]; then source scripts/env; fi
-cargo build --locked --release --manifest-path controller/Cargo.toml --features vm --target-dir .cloud/linux/vm-target
+features=vm
+if [[ ${1:-} == --regression ]]; then features=regression; fi
+(cd controller/model && sha256sum -c words.sha256)
+cargo build --locked --release --manifest-path controller/Cargo.toml --features "$features" --target-dir .cloud/linux/vm-target
 export TZ=UTC LC_ALL=C SOURCE_DATE_EPOCH=1767225600
 # GRUB and mtools can record wall time even with SOURCE_DATE_EPOCH.
 fixed_time() {
@@ -65,7 +68,14 @@ cp vmlinuz initrd iso/
 
 cp -a payload/intent-os root/
 install ../vm-target/release/intent root/intent-os/intent
-if grep -aEq 'sources/read.py|\.cloud/key|127\.0\.0\.1:38761|CODEX_HOME' root/intent-os/intent; then
+install -m644 "$src/../../controller/model/words.json" root/intent-os/
+if [[ $features == vm ]]; then
+    find root/intent-os/windows -type f ! -name '*-standard.json' -delete
+    test "$(find root/intent-os/windows -type f | wc -l)" = 3
+else
+    cp root/intent-os/intent ../regression-intent
+fi
+if grep -aEq 'Fixture mode supports|sources/read.py|\.cloud/key|127\.0\.0\.1:38761|CODEX_HOME' root/intent-os/intent; then
     echo "Development adapter found in VM broker" >&2
     exit 1
 fi
