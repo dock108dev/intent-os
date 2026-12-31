@@ -68,7 +68,7 @@ with (run / "serial.log").open("w") as log, subprocess.Popen(
     deadline.cancel()
     print(f"Exit after {time.monotonic()-start:.2f}s")
 report = (run / "serial.log").read_text()
-markers = ["INSTALL VERIFIED"] if install else ["HOME READY intent recording", "POWER OFF"]
+markers = ["INSTALL VERIFIED"] if install else ["HOME READY intent offline", "POWER OFF"]
 if args.action == "demo":
     markers.append("PASS process recovery" if "COMPOSER first" in report
                    else "PASS second cold boot and continued operation")

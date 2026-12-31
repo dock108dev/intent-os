@@ -1,4 +1,5 @@
 """Capture the USB's offline windows through the repository's sandboxed browser."""
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -21,6 +22,11 @@ async def record(dest):
                                 "timeout": "unavailable"}.get(scene, "complete")
                     if data["coverage"] != expected:
                         raise RuntimeError((source, scene, data["reason"]))
+                    # The browser uses a random request ID. Saved windows use
+                    # a content identity independent of the recording run.
+                    del data["window"]
+                    data["window"] = hashlib.sha256(json.dumps(
+                        data, sort_keys=True).encode()).hexdigest()[:32]
                     (dest / f"{source}-{scene}.json").write_text(json.dumps(data))
         finally:
             await browser.close()

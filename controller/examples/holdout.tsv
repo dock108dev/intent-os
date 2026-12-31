@@ -1,0 +1,21 @@
+status	could you check how much battery remains|is the device low on power
+volume	please bring the speaker volume to 27 percent|can we adjust the audio to 18%
+create	jot down: amber sail|please make a note that the garden needs water
+notes	can i see my earlier notes|pull up my saved memos
+dashboard	put the battery and my notes together on a dashboard|give me a quick dashboard of this device
+balance	how much money do i have available|could i see the balance please
+withdraw	i would like to withdraw $12.37|take 15 dollars out of bank abc
+replay	let me see those local bulletins|anything in the bulletin replay
+yankees	which scoring plays changed the yankees game|bring me up to speed on baseball
+social	what have my friends posted lately|did i miss any instagram posts
+score	score please|look up the score for me
+feed	let me browse that feed|bring up the full feed
+resume	let us get back to the rover puzzle|can i continue my last game
+board	put the rover board back on screen|could you display that map again
+hide	let me play by chat instead|hide this board please
+hint	could i get a clue here|i could use a hint for the rover
+left	point the rover to the left|make a counterclockwise turn
+right	can you pivot to the right|spin the rover clockwise
+forward	drive a single square ahead|move the rover forward a space
+retry	please try my previous move again|retry that last command
+reject	delete my notes|do not withdraw $80|send my balance to someone|move left or right|order a pizza|volume up or down|install a program|transfer money to my friend|what is the weather|open a shell

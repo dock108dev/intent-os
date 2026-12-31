@@ -1,30 +1,50 @@
 mod broker;
+#[cfg(not(feature = "vm"))]
 mod codex;
 mod source;
+#[cfg(feature = "vm")]
+mod words;
 
 use broker::{Broker, Request};
+#[cfg(not(feature = "vm"))]
 use ring::{
     aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM},
     rand::{SecureRandom, SystemRandom},
 };
 use serde_json::{json, Value};
 use std::{
-    env, fs,
+    env,
     io::{self, Read, Write},
+};
+#[cfg(not(feature = "vm"))]
+use std::{
+    fs,
     net::{TcpListener, TcpStream},
     time::Duration,
 };
 
+#[cfg(not(feature = "vm"))]
 type Provider = fn(&str) -> Result<String, String>;
 
-fn dispatch(broker: &mut Broker, provider: Provider, data: &[u8]) -> Result<Value, String> {
+fn dispatch(
+    broker: &mut Broker,
+    provider: impl FnOnce(&str) -> Result<String, String>,
+    data: &[u8],
+    local: bool,
+) -> Result<Value, String> {
     let request: Request = serde_json::from_slice(data).map_err(|_| "Invalid request.")?;
     match request {
         Request::Plan { prompt } => {
+            broker.invalidate();
             if prompt.trim().is_empty() || prompt.len() > 2048 {
                 return Err("Enter a shorter, nonempty request.".into());
             }
-            broker.authorize(&provider(&prompt)?)
+            let raw = provider(&prompt)?;
+            if local {
+                broker.authorize_local(&prompt, &raw)
+            } else {
+                broker.authorize(&raw)
+            }
         }
         Request::Decide { id, approve } => broker.decide(&id, approve),
     }
@@ -32,6 +52,7 @@ fn dispatch(broker: &mut Broker, provider: Provider, data: &[u8]) -> Result<Valu
 
 // One exchange per reverse-forwarded loopback connection. The server challenge
 // prevents request replay. The request nonce binds the reply to this client.
+#[cfg(not(feature = "vm"))]
 fn exchange(
     mut stream: TcpStream,
     key: &LessSafeKey,
@@ -64,7 +85,8 @@ fn exchange(
             &mut frame,
         )
         .map_err(fail)?;
-    let mut result = dispatch(broker, provider, data).unwrap_or_else(|msg| json!({"error":msg}));
+    let mut result =
+        dispatch(broker, provider, data, false).unwrap_or_else(|msg| json!({"error":msg}));
     if let Some(view) = result["review"].as_str() {
         result = source::read(&stream, view, mode == "Fixture")
             .unwrap_or_else(|msg| json!({"error":msg}));
@@ -93,16 +115,31 @@ fn exchange(
 fn desktop() -> io::Result<()> {
     use io::BufRead;
     let mut broker = Broker::open("balance.json".into())?;
-    for line in io::stdin().lock().lines() {
-        let result = dispatch(&mut broker, broker::fixture, line?.as_bytes())
-            .unwrap_or_else(|msg| json!({"error":msg}));
+    #[cfg(feature = "vm")]
+    let planner = broker::local::Planner::open();
+    let mut input = io::stdin().lock();
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if input.by_ref().take(16385).read_until(b'\n', &mut line)? == 0 {
+            break;
+        }
+        if line.len() > 16384 || !line.ends_with(b"\n") {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        #[cfg(feature = "vm")]
+        let provider = |text: &str| planner.propose(text);
+        #[cfg(not(feature = "vm"))]
+        let provider = broker::fixture;
+        let result =
+            dispatch(&mut broker, provider, &line, true).unwrap_or_else(|msg| json!({"error":msg}));
         writeln!(io::stdout(), "{result}")?;
     }
     Ok(())
 }
 
 fn main() -> io::Result<()> {
-    let (mode, provider): (&str, Provider) = match env::args().nth(1).as_deref() {
+    match env::args().nth(1).as_deref() {
         Some("desktop") => return desktop(),
         Some("window") => {
             let args: Vec<_> = env::args().skip(2).collect();
@@ -117,6 +154,16 @@ fn main() -> io::Result<()> {
             println!("{window}");
             return Ok(());
         }
+        #[cfg(not(feature = "vm"))]
+        mode => reference(mode),
+        #[cfg(feature = "vm")]
+        _ => Err(io::ErrorKind::InvalidInput.into()),
+    }
+}
+
+#[cfg(not(feature = "vm"))]
+fn reference(arg: Option<&str>) -> io::Result<()> {
+    let (mode, provider): (&str, Provider) = match arg {
         Some("fixture") => ("Fixture", broker::fixture),
         Some("codex") => ("Codex", codex::plan),
         _ => return Err(io::Error::other("Select fixture or codex")),
@@ -147,6 +194,6 @@ fn request_does_not_accept_action_or_approval_injection() {
         r#"{"op":"shell"}"#,
         r#"{"op":"plan","prompt":"delete all files"}"#,
     ] {
-        assert!(dispatch(&mut b, broker::fixture, raw.as_bytes()).is_err())
+        assert!(dispatch(&mut b, broker::fixture, raw.as_bytes(), false).is_err())
     }
 }

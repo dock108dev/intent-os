@@ -1,8 +1,14 @@
 # Intent OS
 
-## Linux Home · Sprint 2.5
+## Linux Home · Sprint 3 owner review
 
-Linux is the primary target. [Build and install the VM](linux/VM.md) to try the native Home composer, local Rust broker and synthetic stories on a disposable x86-64 UEFI disk. [Results and limits](linux/RESULTS.md) · [Sprint tracker](https://github.com/dock108dev/intent-os/issues/14)
+[Owner decision and evidence](https://github.com/dock108dev/intent-os/issues/4) · [Local evaluation and security boundaries](linux/SPRINT3.md)
+
+The installed, disconnected Linux VM runs a [small English word classifier](controller/model/README.md) inside the Rust broker. Try “please jot down pack the indigo lantern” or “check my available balance please”. The broker validates the proposed action and its arguments. Recorded stories are labeled synthetic. The ordinary installation has no test driver or fixture fallback. Use only disposable virtual disks and invented data. Automatic login and plaintext state remain.
+
+### Disposable Linux VM
+
+Linux is the primary target. [Build and install the VM](linux/VM.md) to try the native Home composer, local Rust broker and synthetic stories on a disposable x86-64 UEFI disk. [Installed measurements](linux/SPRINT3.md) · [Sprint tracker](https://github.com/dock108dev/intent-os/issues/4) · [Previous baseline](linux/RESULTS.md)
 
 The [older live USB experiment](linux/README.md) is separate. Keep the VM installer away from physical devices. Android remains the reference implementation.
 

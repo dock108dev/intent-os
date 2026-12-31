@@ -13,7 +13,7 @@ import org.json.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static javax.swing.BoxLayout.Y_AXIS;
 
-/** Linux fixture session. Only Swing's event thread publishes user-visible state. */
+/** Linux session. Only Swing's event thread publishes user-visible state. */
 public final class Desktop {
     static final String[] prompts = {
         "Review the replay.",
@@ -120,9 +120,9 @@ public final class Desktop {
         nav(rail,"Examples",this::examples);
         nav(rail,"System",this::system);
         rail.add(Box.createVerticalGlue());
-        rail.add(label("FIXTURE   /   LINUX",12,mint,true));
+        rail.add(label(vm?"LOCAL AI   /   LINUX":"FIXTURE   /   LINUX",12,mint,true));
         rail.add(Box.createVerticalStrut(6));
-        rail.add(label(mode.equals("browser")?"Playwright · Synthetic":"Recorded · Offline",14,Color.WHITE,false));
+        rail.add(label(vm?"Word model · Offline":mode.equals("browser")?"Playwright · Synthetic":"Recorded · Offline",14,Color.WHITE,false));
         JScrollPane railScroll=new JScrollPane(rail);
         railScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         railScroll.setBorder(null);
@@ -140,7 +140,8 @@ public final class Desktop {
         pick.add(label("Next check",13,muted,false));
         scene.setFont(font(14,true));
         pick.add(scene);
-        top.add(pick,BorderLayout.EAST);
+        if(!vm) top.add(pick,BorderLayout.EAST);
+        else top.add(label("Offline   ·   Saved data only",13,muted,true),BorderLayout.EAST);
         main.add(top,BorderLayout.NORTH);
         scroll.setBorder(null);
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -148,8 +149,9 @@ public final class Desktop {
         main.add(scroll);
         JPanel foot = new JPanel(new BorderLayout(12,0));
         foot.setOpaque(false);
+        if(vm) input.setTransferHandler(new TransferHandler(){});
         input.setFont(font(16,false));
-        input.setToolTipText("Type a request from Examples, then press Enter");
+        input.setToolTipText(vm?"Ask in your own words, then press Enter":"Type a request from Examples, then press Enter");
         input.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0xb5cccc)),
                 new EmptyBorder(15,14,15,14)));
         input.getAccessibleContext().setAccessibleName("Intent");
@@ -253,6 +255,11 @@ public final class Desktop {
         t.setLineWrap(true);
         t.setWrapStyleWord(true);
         t.setEditable(false);
+        if(vm) {
+            t.setTransferHandler(new TransferHandler(){});
+            t.setFocusable(false);
+            t.getCaret().setSelectionVisible(false);
+        }
         t.setOpaque(false);
         t.setForeground(ink);
         t.setFont(font(17,false));
@@ -263,7 +270,8 @@ public final class Desktop {
     void done() { primary("Done",this::home); }
     void home() {
         start("What’s on your mind?");
-        text("Pick a request or type one from Examples. All stories use fictional data.");
+        text(vm?"Ask in your own words. Save a note, change the volume or pick up your game."
+                :"Pick a request or type one from Examples. All stories use fictional data.");
         for (int i=0;i<4;i++) {
             int n=i;
             JButton b=button(new String[]{"Review local bulletins","Catch up on the Yankees",
@@ -285,6 +293,16 @@ public final class Desktop {
         input.setText("");
     }
     static boolean live() { return Files.isDirectory(Path.of("/run/casper")) || Files.exists(Path.of("/cdrom/casper")); }
+    void clearActivity() throws Exception {
+        // Keep the ledger separate so deleting a note cannot replenish funds.
+        for(String file:List.of("notes","dashboard.txt","reviews","rover")) {
+            Files.deleteIfExists(Path.of(file+".pending"));
+            Files.deleteIfExists(Path.of(file));
+        }
+        try(var dir=FileChannel.open(Path.of("."),StandardOpenOption.READ)) {dir.force(true);}
+        hidden=false;
+        home();
+    }
     void system() throws Exception {
         if (vm) {
             start("Installed Linux session");
@@ -292,6 +310,19 @@ public final class Desktop {
             text("Intent Home   /   " + Files.readString(Path.of("/etc/intent-version")).strip());
             text(battery());
             text("Audio uses a virtual mixer. All recordings and funds are fictional. Your history stays on the VM disk.");
+            text(mixerStatus());
+            action("Restart Home",()->{
+                // Reset the entire session and invalidate pending approvals.
+                planner.destroyForcibly().waitFor();
+                System.exit(75);
+            });
+            action("Clear saved activity…",()->{
+                start("Clear saved activity?");
+                text("Delete notes, the pinned dashboard, reviews and the rover game from Home. Your fictional balance stays unchanged.");
+                text("This cannot erase disk remnants, screenshots or backup copies.");
+                action("Cancel",this::system);
+                action("Delete saved activity",this::clearActivity);
+            });
             primary("Shut down", () -> frame.dispatchEvent(new java.awt.event.WindowEvent(
                     frame, java.awt.event.WindowEvent.WINDOW_CLOSING)));
             done();
@@ -308,7 +339,8 @@ public final class Desktop {
     }
     void examples() {
         start("Examples");
-        text("Choose a prompt to edit it, then press Enter. The volume example changes your real output level.");
+        text(vm?"Edit an example or ask your own question. Volume uses a virtual mixer."
+                :"Choose a prompt to edit it, then press Enter. The volume example changes your real output level.");
         for(String s:prompts) {
             JButton b=button(s,Color.WHITE,ink,()->{input.setText(s);input.requestFocusInWindow();});
             b.setToolTipText(s);
@@ -336,13 +368,26 @@ public final class Desktop {
     void submit() throws Exception {
         if(busy) { stop(); home(); return; }
         String prompt=input.getText().strip();
-        for(String example:prompts) {
+        if(prompt.getBytes(UTF_8).length>2048) {
+            start("Request too long");
+            text("Shorten your request to 2048 bytes or less.");
+            done();
+            return;
+        }
+        if(!vm) for(String example:prompts) {
             if(example.replaceFirst("[.?!]$","").equalsIgnoreCase(prompt.replaceFirst("[.?!]$",""))) {
                 prompt=example;
                 break;
             }
         }
-        String token = Arrays.asList(prompts).subList(3,12).contains(prompt)?RoverGame.open(game).snapshot():null;
+        // Any paraphrase could become a move. Never create a game just by asking.
+        String token=null;
+        if(game.exists()) {
+            try {token=RoverGame.open(game).snapshot();}
+            catch(IOException invalidGame) {
+                // Reopen and report the error only if the reply needs this game.
+            }
+        }
         input.setText("");
         if(prompt.isEmpty()) { examples(); return; }
         dispatch(new JSONObject().put("op","plan").put("prompt",prompt), token);
@@ -367,6 +412,7 @@ public final class Desktop {
         frame.dispose();
     }
     void dispatch(JSONObject req,String token) throws Exception {
+        long started=System.nanoTime();
         long id=++generation;
         busy=true;
         send.setText(req.has("approve")?"Saving…":"Stop");
@@ -382,7 +428,7 @@ public final class Desktop {
                     SwingUtilities.invokeLater(()->{
                         if(id==generation) {start("Checking…");text("Stop cancels this check without changing your review.");}
                     });
-                    Process p=child("window",r.getString("review"),next,mode);
+                    Process p=child("window",r.getString("review"),next,vm?"recording":mode);
                     reading=p;
                     try {
                         if(id!=generation) p.getOutputStream().close();
@@ -393,7 +439,7 @@ public final class Desktop {
                         reading=null;
                         p.destroy();
                     }
-                } else if(r.has("rover")) {
+                } else if(!vm && r.has("rover")) {
                     Thread.sleep(350); // Keep the board interactive during fixture planning.
                 }
                 JSONObject reply=r;
@@ -401,6 +447,11 @@ public final class Desktop {
                     if(id!=generation) return;
                     ready();
                     safe(()->render(reply,token));
+                    if(vm) {
+                        page.paintImmediately(page.getVisibleRect());
+                        Toolkit.getDefaultToolkit().sync();
+                        System.out.println("HOME RESPONSE ms="+(System.nanoTime()-started)/1000000);
+                    }
                 });
             } catch(Exception e) {
                 SwingUtilities.invokeLater(()->{
@@ -412,6 +463,17 @@ public final class Desktop {
                 });
             }
         });
+    }
+    static void save(Path file,String value) throws IOException {
+        Path tmp=Path.of(file+".pending");
+        Files.deleteIfExists(tmp);
+        Files.writeString(tmp,value,StandardOpenOption.CREATE_NEW,StandardOpenOption.SYNC);
+        Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE);
+        try(var dir=FileChannel.open(Path.of("."),StandardOpenOption.READ)) {dir.force(true);}
+        if(!Files.readString(file).equals(value)) throw new IOException();
+    }
+    static String money(int cents) {
+        return String.format(Locale.ROOT,"$%d.%02d",cents/100,cents%100);
     }
     void render(JSONObject r,String token) throws Exception {
         if(r.has("review")) throw new IOException();
@@ -428,7 +490,8 @@ public final class Desktop {
                     case "device.get_status" -> text(battery());
                     case "device.set_media_volume" -> text(volume(a.getInt("percent")));
                     case "notes.create" -> {
-                        Files.writeString(notes,a.getString("text")+"\n",StandardOpenOption.CREATE,StandardOpenOption.APPEND);
+                        String updated=(Files.exists(notes)?Files.readString(notes):"")+a.getString("text")+"\n";
+                        save(notes,updated);
                         text("Saved locally · "+a.getString("text"));
                     }
                     case "notes.list" -> text(Files.exists(notes)?Files.readString(notes):"No notes yet.");
@@ -438,8 +501,7 @@ public final class Desktop {
                         for(Component c:page.getComponents()) if(c instanceof JTextArea t)
                             snapshot.append("\n").append(t.getText());
                         action("Pin snapshot",()->{
-                            Path tmp=Files.writeString(Path.of("dashboard.pending"),snapshot);
-                            Files.move(tmp,pin,StandardCopyOption.ATOMIC_MOVE);
+                            save(pin,snapshot.toString());
                             home();
                         });
                     }
@@ -450,7 +512,7 @@ public final class Desktop {
             start("Bank ABC · Fictional funds");
             if(r.has("approval")) {
                 JSONObject a=r.getJSONObject("approval");
-                text("Balance $"+a.getInt("balance")/100+". Withdraw $"+a.getInt("cents")/100+" in fictional funds?");
+                text("Balance "+money(a.getInt("balance"))+". Withdraw "+money(a.getInt("cents"))+" in fictional funds?");
                 for(boolean approve:new boolean[]{false,true})
                     action(approve?"Approve withdrawal":"Cancel",()->{
                         start("Saving decision…");
@@ -458,8 +520,8 @@ public final class Desktop {
                     });
                 return;
             } else if(r.has("cancelled")) text("Cancelled. Balance unchanged.");
-            else if(r.has("receipt")) text("Withdrawal saved. Balance $"+r.getJSONObject("receipt").getInt("balance")/100);
-            else text("Balance $"+r.getInt("balance")/100);
+            else if(r.has("receipt")) text("Withdrawal saved. Balance "+money(r.getJSONObject("receipt").getInt("balance")));
+            else text("Balance "+money(r.getInt("balance")));
         }
         done();
     }
@@ -473,15 +535,27 @@ public final class Desktop {
         }
         return "Battery reading unavailable";
     }
+    String mixerStatus() {
+        try {
+            var read = new ProcessBuilder("/usr/bin/amixer","-c","0","sget","Master").start();
+            if (!read.waitFor(4,TimeUnit.SECONDS) || read.exitValue()!=0) {
+                read.destroyForcibly();
+            } else {
+                String output = new String(read.getInputStream().readAllBytes(), UTF_8);
+                var level=java.util.regex.Pattern.compile("\\[([0-9]{1,3})%\\]").matcher(output);
+                if(level.find()) return "Virtual output · "+level.group(1)+"%";
+            }
+        } catch(Exception ignored) {}
+        return "Virtual output could not be verified.";
+    }
     String volume(int percent) {
         try {
             if (vm) {
                 var mixer = new ProcessBuilder("/usr/bin/amixer", "-c", "0", "sset",
                         "Master", percent + "%").start();
                 if (mixer.waitFor(4, TimeUnit.SECONDS) && mixer.exitValue() == 0) {
-                    String output = new String(mixer.getInputStream().readAllBytes(), UTF_8);
-                    if (output.contains("[" + percent + "%]"))
-                        return "Virtual output · " + percent + "%";
+                    String actual=mixerStatus();
+                    if(actual.equals("Virtual output · "+percent+"%")) return actual;
                 } else mixer.destroyForcibly();
                 return "Virtual output could not be verified.";
             }
@@ -496,7 +570,9 @@ public final class Desktop {
         return "Output level could not be verified.";
     }
     void rover(String cmd,String token) throws Exception {
+        boolean firstMove=!game.exists();
         RoverGame g=cmd.equals("new")?RoverGame.start(game):RoverGame.open(game);
+        if(firstMove && token==null) token=g.snapshot();
         String message="";
         switch(cmd) {
             case "hide" -> hidden=true;

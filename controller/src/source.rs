@@ -6,10 +6,14 @@ use std::{
     collections::HashSet,
     env, fs,
     io::{self, Read},
+    thread,
+    time::Duration,
+};
+#[cfg(not(feature = "vm"))]
+use std::{
     net::TcpStream,
     process::{Command, Stdio},
-    thread,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 #[derive(Serialize, Deserialize)]
@@ -43,6 +47,9 @@ struct Event {
 const FAILED: &str = "Source unavailable. Review progress unchanged.";
 
 fn validate(source: &str, bytes: &[u8]) -> Result<Window, String> {
+    if bytes.len() > 16384 {
+        return Err(FAILED.into());
+    }
     let w: Window = serde_json::from_slice(bytes).map_err(|_| FAILED)?;
     let mut ids = HashSet::new();
     let valid = |s: &str| !s.is_empty() && s.len() <= 160 && !s.contains(char::is_control);
@@ -57,6 +64,11 @@ fn validate(source: &str, bytes: &[u8]) -> Result<Window, String> {
             .iter()
             .all(|s| valid(s))
         || w.summary.len() > 512
+        || w.summary.contains(char::is_control)
+        || w.reason.len() > 256
+        || w.reason.contains(char::is_control)
+        || w.missing.len() > 12
+        || !w.missing.iter().all(|m| valid(m))
         || !matches!(w.freshness.as_str(), "fresh" | "stale")
         || !matches!(
             w.coverage.as_str(),
@@ -98,6 +110,10 @@ fn catalog(view: &str) -> Result<&str, String> {
 // share the Android worker and EOF cancellation. USB playback is self-contained.
 pub fn desktop(view: &str, scene: &str, mode: &str) -> Result<Value, String> {
     let source = catalog(view)?;
+    #[cfg(all(feature = "vm", not(feature = "regression")))]
+    if scene != "standard" {
+        return Err(FAILED.into());
+    }
     if !matches!(
         scene,
         "standard"
@@ -121,6 +137,7 @@ pub fn desktop(view: &str, scene: &str, mode: &str) -> Result<Value, String> {
         let _ = io::stdin().read(&mut [0]);
         let _ = send.send(());
     });
+    #[cfg(not(feature = "vm"))]
     if mode == "browser" {
         return worker(source, view, scene, || {
             stop.recv_timeout(Duration::from_millis(60)).is_err()
@@ -143,10 +160,14 @@ pub fn desktop(view: &str, scene: &str, mode: &str) -> Result<Value, String> {
         .ok_or(FAILED)?
         .join("windows")
         .join(format!("{source}-{scene}.json"));
-    let bytes = fs::read(file).map_err(|_| FAILED)?;
+    let mut bytes = Vec::new();
+    fs::File::open(file)
+        .and_then(|f| f.take(16385).read_to_end(&mut bytes))
+        .map_err(|_| FAILED)?;
     Ok(json!({"view":view,"window":validate(source,&bytes)?}))
 }
 
+#[cfg(not(feature = "vm"))]
 pub fn read(stream: &TcpStream, view: &str, fixture: bool) -> Result<Value, String> {
     let source = catalog(view)?;
     let scenario = if fixture && std::path::Path::new(".cloud/scenario").exists() {
@@ -157,6 +178,7 @@ pub fn read(stream: &TcpStream, view: &str, fixture: bool) -> Result<Value, Stri
     fetch(stream, source, view, scenario.trim())
 }
 
+#[cfg(not(feature = "vm"))]
 fn fetch(stream: &TcpStream, source: &str, view: &str, scenario: &str) -> Result<Value, String> {
     stream
         .set_read_timeout(Some(Duration::from_millis(60)))
@@ -169,6 +191,7 @@ fn fetch(stream: &TcpStream, source: &str, view: &str, scenario: &str) -> Result
     )
 }
 
+#[cfg(not(feature = "vm"))]
 fn worker(
     source: &str,
     view: &str,
@@ -223,6 +246,7 @@ fn worker(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(feature = "vm"))]
     use std::net::TcpListener;
 
     #[test]
@@ -244,11 +268,18 @@ mod tests {
         w["coverage"] = json!("partial");
         w["reason"] = json!("timeout");
         assert!(ok(&w));
+        w["reason"] = json!("x".repeat(257));
+        assert!(!ok(&w));
+        w["reason"] = json!("timeout");
+        w["missing"] = json!(["page\n2"]);
+        assert!(!ok(&w));
+        w["missing"] = json!(["page 2"]);
         w["events"][0]["actions"] = json!([]);
         assert!(!ok(&w));
     }
 
     #[test]
+    #[cfg(not(feature = "vm"))]
     #[ignore = "requires Playwright and Chromium"]
     fn disconnect_reaps_worker_then_next_window_succeeds() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

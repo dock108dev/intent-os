@@ -28,6 +28,16 @@ jobs:
           cargo fmt --manifest-path controller/Cargo.toml --check
           cargo test --locked --manifest-path controller/Cargo.toml
           scripts/build
+      - name: Check VM broker, approval recovery and inherited Linux restrictions
+        if: matrix.api == 28
+        run: |
+          source scripts/env
+          cargo test --locked --manifest-path controller/Cargo.toml --features vm --target-dir .cloud/linux/vm-target
+          cargo run --locked --manifest-path controller/Cargo.toml --example evaluate -- --train >.cloud/retrained.json
+          cmp .cloud/retrained.json controller/model/words.json
+          python3 -B linux/tests/vm-broker.py .cloud/linux/vm-target/debug/intent
+          cc -static -Os -Wall -Wextra -Werror -o .cloud/confine linux/vm/confine.c
+          .cloud/confine "$(command -v python3)" linux/tests/confinement.py
       - name: Check synthetic browser sources and local rover
         if: matrix.api == 28
         run: |
@@ -39,6 +49,11 @@ jobs:
           scripts/sdk-emulator
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
+          # Both start and wait use adb. Start its daemon once before they race
+          # to bind the same port, using the disposable emulator's own home.
+          mkdir -p .cloud/android-home/.android
+          HOME="$PWD/.cloud/android-home" ANDROID_USER_HOME="$PWD/.cloud/android-home/.android" \
+            .cloud/sdk/platform-tools/adb start-server
           scripts/emulator start > .cloud/boot.log 2>&1 &
           scripts/emulator wait || { tail -50 .cloud/boot.log; exit 1; }
           scripts/emulator adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME |

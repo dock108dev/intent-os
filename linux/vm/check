@@ -8,9 +8,12 @@ vm=.cloud/linux/vm-$name
 linux/vm/run install "$name"
 for phase in first second; do
     linux/vm/run demo "$name" --headless | tee "$vm/$phase.log"
-    grep -F 'HOME READY intent recording' "$vm/$phase.log"
+    grep -F 'HOME READY intent offline' "$vm/$phase.log"
+    grep -F 'PASS second UID excluded from state and display' "$vm/$phase.log"
     grep -F '/dev/vda2 / ext4 rw' "$vm/$phase.log"
 done
+grep -F 'PASS clipboard copy' "$vm/second.log"
+if grep -qF 'SYNTHETIC-TRACE-4782' "$vm/"*.log; then echo 'Marker in serial log' >&2; exit 1; fi
 grep -F 'PASS process recovery' "$vm/first.log"
 grep -F 'PASS second cold boot and continued operation' "$vm/second.log"
 test "$(awk '/DISK BOOT/{print $4}' "$vm"/{first,second}.log | sort -u | wc -l)" = 2
@@ -25,7 +28,7 @@ for shot in home replay backdated yankees quiet correction stale social remainin
     test -s "captures/$shot.png"
 done
 debugfs -R 'cat /etc/intent-version' proof.ext4
-for file in intent classes/os/intent/Desktop.class; do
-    debugfs -R "cat /intent-os/$file" proof.ext4 | cmp - "../payload/intent-os/$file"
-done
+debugfs -R 'cat /intent-os/intent' proof.ext4 | cmp - ../regression-intent
+file=classes/os/intent/Desktop.class
+debugfs -R "cat /intent-os/$file" proof.ext4 | cmp - "../payload/intent-os/$file"
 echo "Verified installed broker, Home and captures in $vm"

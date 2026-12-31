@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+if [ "$(cat /sys/class/dmi/id/product_serial)" != demo ]; then exec /supervise; fi
+export INTENT_DEMO=1
+/supervise
+/usr/bin/setpriv --reuid=1001 --regid=1001 --clear-groups --no-new-privs /bin/sh -ec '
+    test "$(id -u)" = 1001
+    test ! -x /home/intent
+    test ! -r /home/intent/.local/state/intent-os/balance.json
+    test ! -r "$XAUTHORITY"
+    test -x /usr/bin/xdpyinfo
+    if xdpyinfo >/dev/null 2>&1; then exit 1; fi
+    echo "PASS second UID excluded from state and display"
+'
