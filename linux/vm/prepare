@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Cache only the pristine T2 inputs. Share the download and checksum with linux/base.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+if [[ -e .cloud/linux/base ]]; then
+    echo 'T2 extraction already exists. Use a fresh checkout for a clean build.' >&2
+    exit 1
+fi
+linux/base --download
+cd .cloud/linux
+umask 022
+work=$(mktemp -d "$PWD/prepare.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+xorriso -osirrox on -indev upstream.iso -extract /casper/filesystem.squashfs "$work/root.sq" \
+    -extract /casper/vmlinuz "$work/vmlinuz"
+unsquashfs -no-xattrs -no-progress -d "$work/base" "$work/root.sq" \
+    usr/lib/modules/7.3.4-2-t2-noble 'usr/lib/x86_64-linux-gnu/*.so*' \
+    usr/lib/x86_64-linux-gnu/systemd usr/lib/xorg \
+    usr/bin/{xinit,udevadm,amixer,xkbcomp,setpriv,cmp,xdpyinfo,xauth,xset} \
+    usr/lib/udev/rules.d/60-input-id.rules usr/share/{alsa,libinput,X11/xkb,X11/xorg.conf.d/40-libinput.conf,fonts/truetype/dejavu,fontconfig} \
+    usr/lib/locale/C.utf8 etc/fonts etc/os-release usr/lib/os-release usr/lib/systemd/systemd-udevd
+mv "$work/vmlinuz" vmlinuz
+mv "$work/base" base

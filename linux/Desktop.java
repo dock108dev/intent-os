@@ -32,6 +32,7 @@ public final class Desktop {
     static final String[] titles = {"Replay", "Yankees", "Selected posts", "Rover"};
     static final Color ink = new Color(0x122f38), teal = new Color(0x006b61),
         paper = new Color(0xf6f8f6), muted = new Color(0x536d72), mint = new Color(0xbdf4d7);
+    static final boolean vm = Files.exists(Path.of("/etc/intent-version"));
     final JFrame frame = new JFrame("Intent OS   /   Home");
     final JTextField input = new JTextField();
     final JComboBox<String> scene = new JComboBox<>(new String[]{"standard","late","partial",
@@ -54,6 +55,10 @@ public final class Desktop {
     interface Act { void run() throws Exception; }
 
     public static void main(String[] args) throws Exception {
+        run(args, desktop -> {});
+    }
+
+    static void run(String[] args, java.util.function.Consumer<Desktop> opened) throws Exception {
         try (var channel = FileChannel.open(Path.of("session.lock"), StandardOpenOption.CREATE,
                 StandardOpenOption.WRITE); var lock = channel.tryLock()) {
             if (lock == null) {
@@ -64,6 +69,7 @@ public final class Desktop {
             SwingUtilities.invokeAndWait(() -> {
                 try {
                     Desktop d = new Desktop(args[0], args[1]);
+                    opened.accept(d);
                     d.frame.addWindowListener(new java.awt.event.WindowAdapter() {
                         public void windowClosing(java.awt.event.WindowEvent e) {
                             d.close();
@@ -87,6 +93,10 @@ public final class Desktop {
         frame.setMinimumSize(new Dimension(790,550));
         Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
         frame.setSize(Math.min(screen.width,1140),Math.min(screen.height-55,790));
+        if (vm) {
+            frame.setUndecorated(true);
+            frame.setSize(screen);
+        }
         frame.setLocationRelativeTo(null);
 
         JPanel rail = column(ink);
@@ -151,6 +161,11 @@ public final class Desktop {
         home();
         frame.setVisible(true);
         input.requestFocusInWindow();
+        if (vm) SwingUtilities.invokeLater(() -> {
+            frame.getRootPane().paintImmediately(0, 0, frame.getWidth(), frame.getHeight());
+            Toolkit.getDefaultToolkit().sync();
+            System.out.println("HOME READY " + System.getProperty("user.name") + " " + mode);
+        });
     }
 
     Process child(String... args) throws IOException {
@@ -271,6 +286,17 @@ public final class Desktop {
     }
     static boolean live() { return Files.isDirectory(Path.of("/run/casper")) || Files.exists(Path.of("/cdrom/casper")); }
     void system() throws Exception {
+        if (vm) {
+            start("Installed Linux session");
+            text("Ubuntu 24.04   /   " + System.getProperty("os.version"));
+            text("Intent Home   /   " + Files.readString(Path.of("/etc/intent-version")).strip());
+            text(battery());
+            text("Audio uses a virtual mixer. All recordings and funds are fictional. Your history stays on the VM disk.");
+            primary("Shut down", () -> frame.dispatchEvent(new java.awt.event.WindowEvent(
+                    frame, java.awt.event.WindowEvent.WINDOW_CLOSING)));
+            done();
+            return;
+        }
         start("Linux on Intel Mac");
         Path product=Path.of("/sys/class/dmi/id/product_name");
         text((Files.isReadable(product)?Files.readString(product).strip():"Unknown model")+"   /   "+System.getProperty("os.version"));
@@ -449,6 +475,16 @@ public final class Desktop {
     }
     String volume(int percent) {
         try {
+            if (vm) {
+                var mixer = new ProcessBuilder("/usr/bin/amixer", "-c", "0", "sset",
+                        "Master", percent + "%").start();
+                if (mixer.waitFor(4, TimeUnit.SECONDS) && mixer.exitValue() == 0) {
+                    String output = new String(mixer.getInputStream().readAllBytes(), UTF_8);
+                    if (output.contains("[" + percent + "%]"))
+                        return "Virtual output · " + percent + "%";
+                } else mixer.destroyForcibly();
+                return "Virtual output could not be verified.";
+            }
             var p=new ProcessBuilder("/usr/bin/wpctl","set-volume","@DEFAULT_AUDIO_SINK@",percent+"%").start();
             if(!p.waitFor(2,TimeUnit.SECONDS)) p.destroyForcibly();
             else if(p.exitValue()==0) {

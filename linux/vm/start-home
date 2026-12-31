@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+export HOME=/home/intent USER=intent
+while true; do
+    result=0
+    /usr/bin/setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /intent-os/home || result=$?
+    if [ "$result" = 0 ]; then exit 0; fi
+    if [ "$result" = 70 ]; then exit 70; fi
+    echo "Home exited with $result, restarting"
+    sleep 1
+done
