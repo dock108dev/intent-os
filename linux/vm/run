@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Create a fresh local VM or cold-boot its disk in a new QEMU process."""
+import argparse
+from pathlib import Path
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from threading import Timer
+
+parser = argparse.ArgumentParser()
+parser.add_argument("action", choices=["install", "boot", "demo"])
+parser.add_argument("name", help="new disposable VM name for install")
+parser.add_argument("--headless", action="store_true")
+args = parser.parse_args()
+if not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", args.name):
+    parser.error("expected simple VM name")
+os.umask(0o077)
+os.chdir(Path(__file__).resolve().parents[2] / ".cloud/linux")
+firmware = Path(os.getenv("OVMF_DIR", "/usr/share/OVMF"))
+vm = Path("vm-" + args.name)
+disk = vm / "disk.raw"
+nvram = vm / "vars.fd"
+install = args.action == "install"
+if install:
+    subprocess.run(["sha256sum", "-c", "intent-vm.iso.sha256"], check=True)
+    vm.mkdir()
+    with disk.open("xb") as f:
+        f.truncate(1024**3)
+    shutil.copyfile(firmware / "OVMF_VARS_4M.fd", nvram)
+    shutil.copyfile("intent-vm.iso.sha256", vm / "iso.sha256")
+if vm.is_symlink() or any(p.is_symlink() or not p.is_file() or p.stat().st_nlink != 1
+                          for p in [disk, nvram]):
+    parser.error("expected private regular files")
+run = Path(tempfile.mkdtemp(dir=vm, prefix=args.action + "-"))
+print(run, flush=True)
+cmd = ["qemu-system-x86_64", "-no-user-config", "-nodefaults", "-machine", "q35",
+       "-accel", "tcg,thread=multi", "-cpu", "max", "-smp", "2", "-m", "4096",
+       "-nic", "none", "-no-reboot", "-serial", "stdio", "-device", "VGA",
+       "-monitor", f"unix:{run}/monitor,server=on,wait=off",
+       "-smbios", f"type=1,product=Intent-VM,serial={args.action}",
+       "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}/OVMF_CODE_4M.fd",
+       "-drive", f"if=pflash,format=raw,file={nvram}",
+       "-drive", f"if=none,id=target,format=raw,file={disk}",
+       "-device", "virtio-blk-pci,drive=target,serial=INTENT-DISPOSABLE" + (",bootindex=2" if install else ",bootindex=1")]
+if install:
+    cmd += ["-drive", "if=none,id=cd,format=raw,readonly=on,media=cdrom,file=intent-vm.iso",
+            "-device", "ide-cd,drive=cd,bootindex=1"]
+if args.headless or install:
+    cmd += ["-display", "none"]
+else:
+    cmd += ["-display", "gtk"]
+if data := os.getenv("QEMU_DATA"):
+    cmd += ["-L", data + "/qemu", "-L", data + "/seabios"]
+start = time.monotonic()
+with (run / "serial.log").open("w") as log, subprocess.Popen(
+        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as proc:
+    deadline = Timer(600, proc.kill)
+    if args.action != "boot":
+        deadline.start()
+    for line in proc.stdout:
+        line = f"{time.monotonic()-start:7.2f} {line.decode(errors='replace').rstrip()}"
+        print(line, flush=True)
+        print(line, file=log, flush=True)
+    proc.wait()
+    deadline.cancel()
+    print(f"Exit after {time.monotonic()-start:.2f}s")
+report = (run / "serial.log").read_text()
+markers = ["INSTALL VERIFIED"] if install else ["HOME READY intent recording", "POWER OFF"]
+if args.action == "demo":
+    markers.append("PASS process recovery" if "COMPOSER first" in report
+                   else "PASS second cold boot and continued operation")
+if proc.returncode or "FAILED" in report or any(m not in report for m in markers):
+    raise SystemExit("Guest did not confirm success")

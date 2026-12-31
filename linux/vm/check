@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Run only on a new disposable VM. A failed check leaves logs for diagnosis.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+name=${1:?Supply an unused disposable name}
+umask 077
+vm=.cloud/linux/vm-$name
+linux/vm/run install "$name"
+for phase in first second; do
+    linux/vm/run demo "$name" --headless | tee "$vm/$phase.log"
+    grep -F 'HOME READY intent recording' "$vm/$phase.log"
+    grep -F '/dev/vda2 / ext4 rw' "$vm/$phase.log"
+done
+grep -F 'PASS process recovery' "$vm/first.log"
+grep -F 'PASS second cold boot and continued operation' "$vm/second.log"
+test "$(awk '/DISK BOOT/{print $4}' "$vm"/{first,second}.log | sort -u | wc -l)" = 2
+# Read only the stopped VM's ext4 partition, never mount a guest filesystem.
+cd "$vm"
+mkdir captures
+dd if=disk.raw of=proof.ext4 bs=1M skip=65 count=957 conv=sparse status=none
+trap 'rm -f proof.ext4' EXIT
+for shot in home replay backdated yankees quiet correction stale social remaining partial denied empty \
+            rover device pin bank after-reboot-D after-reboot-pin after-reboot-rover; do
+    debugfs -R "dump /home/intent/.local/state/intent-os/$shot.png captures/$shot.png" proof.ext4
+    test -s "captures/$shot.png"
+done
+debugfs -R 'cat /etc/intent-version' proof.ext4
+for file in intent classes/os/intent/Desktop.class; do
+    debugfs -R "cat /intent-os/$file" proof.ext4 | cmp - "../payload/intent-os/$file"
+done
+echo "Verified installed broker, Home and captures in $vm"

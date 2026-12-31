@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+umask 077
+app=$(dirname "$(readlink -f "$0")")
+state=${XDG_STATE_HOME:-"$HOME/.local/state"}/intent-os
+mkdir -p "$state"
+cd "$state"
+main=os.intent.Desktop
+cp="$app/classes:$app/android-json.jar"
+mode=${1:-recording}
+set --
+if [ -f /etc/intent-version ]; then
+    set -- -XX:TieredStopAtLevel=1
+    if [ "${INTENT_DEMO:-}" = 1 ]; then
+        main=os.intent.Walkthrough
+        cp="$cp:/verify"
+    fi
+fi
+exec "$app/jre/bin/java" "$@" -Xmx192m -Dawt.useSystemAAFontSettings=on \
+    -cp "$cp" "$main" "$app" "$mode"

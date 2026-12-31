@@ -1,0 +1,192 @@
+package os.intent;
+
+import java.awt.*;
+import java.awt.event.KeyEvent;
+import java.nio.file.*;
+import javax.swing.*;
+
+/** Opt-in, in-guest UI check on a new synthetic profile. No socket or remote driver. */
+public final class Walkthrough extends Smoke {
+    static final Path stage = Path.of("demo-stage");
+    static final String east = "B2 · East · 1 move left";
+    static final String[] files = {"notes", "dashboard.txt", "reviews", "rover", "balance.json"};
+    static void require(boolean ok, String why) {
+        if (!ok) throw new AssertionError(why);
+    }
+    static void sample(String label) throws Exception {
+        var info = Files.readAllLines(Path.of("/proc/meminfo"));
+        System.out.println(label+" "+info.get(0)+" "+info.get(2)+" "+
+                Files.readAllLines(Path.of("/proc/stat")).getFirst());
+    }
+    static void request(int i, String fixture, String... facts) throws Exception {
+        scene(fixture);
+        ui(() -> d.input.setText(Desktop.prompts[i]));
+        long start = System.nanoTime();
+        ui(() -> d.input.postActionEvent());
+        waitReply();
+        for (String fact : facts) expect(fact);
+        ui(() -> {
+            d.page.paintImmediately(d.page.getVisibleRect());
+            Toolkit.getDefaultToolkit().sync();
+        });
+        System.out.printf("reply %d %s %d ms%n", i, fixture, (System.nanoTime()-start)/1000000);
+    }
+    static void nav(String name) throws Exception {
+        ui(() -> {
+            for (Component c : d.frame.getContentPane().getComponents()) {
+                if (c instanceof JScrollPane rail) {
+                    String labels = inspect(rail.getViewport().getView(), name);
+                    require(labels.contains(name), "missing navigation button "+name);
+                    return;
+                }
+            }
+            throw new AssertionError("missing navigation");
+        });
+    }
+    static void unchanged(String before) throws Exception {
+        require(before.equals(Files.readString(Path.of("reviews"))), "review changed");
+    }
+    static void replay() throws Exception {
+        request(0,"standard","Choose a starting point");
+        click("Since 6:30 PM"); expect("3 unseen   /   A   B   C"); capture("replay");
+        click("Open A"); click("Done");
+        request(0,"standard","2 unseen   /   B   C");
+        String before = Files.readString(Path.of("reviews"));
+        request(0,"partial","Read only"); unchanged(before);
+        scene("slow");
+        ui(() -> {d.input.setText(Desktop.prompts[0]); d.input.postActionEvent();});
+        for (int i=0;i<200 && d.reading==null;i++) Thread.sleep(50);
+        Process pending = d.reading;
+        require(pending!=null && pending.isAlive(),"no cancellable worker");
+        ui(() -> d.send.doClick(0));
+        pending.onExit().get(10,java.util.concurrent.TimeUnit.SECONDS);
+        unchanged(before);
+        request(0,"standard","2 unseen   /   B   C");
+        click("Full window"); scene("late"); click("Mark caught up"); expect("A   B   C");
+        request(0,"late","1 unseen   /   D"); capture("backdated");
+        System.out.println("PASS partial, Stop, retry and frozen acknowledgment");
+    }
+    static void stories() throws Exception {
+        request(1,"standard","1–1","3–2","Two-run double","Solo homer","Two outs, runner on second");
+        capture("yankees"); click("See the scoring plays"); expect("P1"); expect("P2");
+        click("Mark caught up"); request(1,"quiet","Quiet half-inning"); capture("quiet");
+        request(1,"correction","1 unseen   /   P1","Scoring correction"); capture("correction");
+        click("Mark caught up");
+        String before = Files.readString(Path.of("reviews"));
+        request(1,"stale","Stale","Read only"); unchanged(before); capture("stale");
+        request(2,"standard","Choose a starting point"); click("Since 6:30 PM");
+        for (String s : new String[]{"4 of 4","6 unseen","2 meetup updates","3 trip photos","1 recipe"}) expect(s);
+        capture("social"); click("2 meetup updates"); expect("M1"); expect("M2"); click("Done");
+        request(2,"standard","4 unseen   /   T1   T2   T3   R1"); capture("remaining");
+        before = Files.readString(Path.of("reviews"));
+        request(2,"partial","Read only"); unchanged(before); capture("partial");
+        request(2,"denied","Access revoked"); capture("denied");
+        nav("Saved reviews");
+        ui(() -> require(!inspect(d.page,null).contains("social  /  demo"),"revoked cache visible"));
+        request(2,"empty","Verified · Nothing new"); capture("empty");
+        request(2,"standard","4 unseen");
+        System.out.println("PASS Yankees and selected posts");
+    }
+    static void rover() throws Exception {
+        request(3,"standard","3 moves left"); click("Give me a hint"); expect("3 moves left");
+        click("Rotate right"); click("Play here in chat");
+        request(9,"standard",east); request(4,"standard",east); capture("rover");
+        click("Rotate left"); expect("No turning"); expect(east);
+        request(10,"standard","No extra move",east);
+        // Freeze a chat command, commit the tap before the event thread takes the answer.
+        ui(() -> {d.input.setText(Desktop.prompts[9]); d.input.postActionEvent(); inspect(d.page,"Forward");});
+        waitReply(); expect("Board changed"); expect("Docked");
+        Robot keys = new Robot();
+        SwingUtilities.invokeLater(() -> inspect(d.page,"New game…"));
+        for (int i=0; i<100; i++) {
+            if (KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow() instanceof JDialog) break;
+            Thread.sleep(100);
+        }
+        keys.keyPress(KeyEvent.VK_ENTER); keys.keyRelease(KeyEvent.VK_ENTER);
+        Thread.sleep(500);
+        expect("3 moves left");
+        request(7,"standard","A2 · East"); click("Forward"); expect(east);
+        System.out.println("PASS both orders, stale tap race, illegal turn, retry");
+    }
+    static void personal() throws Exception {
+        request(14,"standard","Battery reading unavailable","Virtual output · 30%"); capture("device");
+        request(15,"standard","Saved locally");
+        request(17,"standard","SSD cleanup"); click("Pin snapshot"); click("Pinned dashboard");
+        expect("SSD cleanup"); capture("pin");
+        request(18,"standard","$500"); click("Cancel"); waitReply(); expect("Cancelled");
+        request(19,"standard","$500");
+        request(18,"standard","$500");
+        JButton[] approve = {null};
+        ui(() -> {
+            for (Component c : d.page.getComponents())
+                if (c instanceof JButton b && b.getText().equals("Approve withdrawal")) approve[0]=b;
+            approve[0].doClick(0);
+        });
+        waitReply(); expect("$400"); capture("bank");
+        // Replay the same listener, which captured the original approval ID.
+        ui(() -> approve[0].doClick(0));
+        waitReply(); expect("already used"); request(19,"standard","$400");
+        System.out.println("PASS local note, pin, mixer, cancellation, single debit and duplicate refusal");
+    }
+    static void checkSaved() throws Exception {
+        for (String f : files)
+            require(Files.mismatch(Path.of(f), Path.of(f+".before")) == -1, "changed "+f);
+        System.out.println("PASS byte-identical notes, pin, reviews, rover and balance");
+    }
+    static void play() throws Exception {
+        require("intent".equals(System.getProperty("user.name")),"unexpected user");
+        String phase = Files.exists(stage) ? Files.readString(stage) : "first";
+        expect("What’s on your mind?");
+        require(d.frame.isShowing() && d.input.isEnabled() && d.planner.isAlive(),"Home unavailable");
+        System.out.println("COMPOSER "+phase);
+        if (phase.equals("first")) {
+            for (String f : files) require(!Files.exists(Path.of(f)), "expected fresh profile");
+            sample("idle-start"); Thread.sleep(3000); sample("idle-end");
+            capture("home"); sample("active-start");
+            personal(); stories(); replay(); rover();
+            sample("active-end");
+            for (String f : files) Files.copy(Path.of(f), Path.of(f+".before"));
+            Files.writeString(Path.of("reviews.pending"),"{");
+            Files.writeString(Path.of("rover.pending"),"incomplete");
+            Files.writeString(Path.of("balance.new"),"1");
+            Files.writeString(stage,"restart");
+            System.out.println("INTERRUPT with pending files");
+            Runtime.getRuntime().halt(75);
+        }
+        checkSaved();
+        request(10,"standard","No extra move",east);
+        request(19,"standard","$400");
+        request(0,"late","1 unseen   /   D");
+        if (phase.equals("restart")) {
+            checkSaved();
+            Files.writeString(stage,"reboot");
+            System.out.println("PASS process recovery");
+        } else {
+            require(phase.equals("reboot"),"demo already complete");
+            capture("after-reboot-D"); click("Mark caught up");
+            request(0,"late","Verified · Nothing new");
+            request(1,"correction","Nothing new");
+            request(2,"standard","4 unseen");
+            request(16,"standard","SSD cleanup");
+            nav("Home"); click("Pinned dashboard"); expect("SSD cleanup"); capture("after-reboot-pin");
+            request(10,"standard","No extra move",east); capture("after-reboot-rover");
+            request(9,"standard","Docked at C2");
+            Files.writeString(stage,"complete");
+            System.out.println("PASS second cold boot and continued operation");
+        }
+        nav("System"); expect("Installed Linux session"); click("Shut down");
+    }
+    public static void main(String[] args) throws Exception {
+        Desktop.run(args, desktop -> {
+            d=desktop;
+            new Thread(() -> {
+                try { play(); }
+                catch (Throwable e) {
+                    e.printStackTrace();
+                    System.out.println("DEMO FAILED");
+                    Runtime.getRuntime().halt(70);
+                }
+            }).start();
+        });
+    }
+}

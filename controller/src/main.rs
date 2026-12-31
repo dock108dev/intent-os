@@ -89,8 +89,34 @@ fn exchange(
     stream.write_all(&out)
 }
 
+// One private child of Linux Home. No listener, Android key, or Codex account.
+fn desktop() -> io::Result<()> {
+    use io::BufRead;
+    let mut broker = Broker::open("balance.json".into())?;
+    for line in io::stdin().lock().lines() {
+        let result = dispatch(&mut broker, broker::fixture, line?.as_bytes())
+            .unwrap_or_else(|msg| json!({"error":msg}));
+        writeln!(io::stdout(), "{result}")?;
+    }
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
     let (mode, provider): (&str, Provider) = match env::args().nth(1).as_deref() {
+        Some("desktop") => return desktop(),
+        Some("window") => {
+            let args: Vec<_> = env::args().skip(2).collect();
+            let [view, scene, mode] = args.as_slice() else {
+                return Err(io::ErrorKind::InvalidInput.into());
+            };
+            let window =
+                source::desktop(view, scene, mode).unwrap_or_else(|msg| json!({"error":msg}));
+            if window.to_string().len() + 28 > 16384 {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            println!("{window}");
+            return Ok(());
+        }
         Some("fixture") => ("Fixture", broker::fixture),
         Some("codex") => ("Codex", codex::plan),
         _ => return Err(io::Error::other("Select fixture or codex")),

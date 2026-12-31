@@ -1,5 +1,13 @@
 # Intent OS
 
+## Linux Home · Sprint 2.5
+
+Linux is the primary target. [Build and install the VM](linux/VM.md) to try the native Home composer, local Rust broker and synthetic stories on a disposable x86-64 UEFI disk. [Results and limits](linux/RESULTS.md) · [Sprint tracker](https://github.com/dock108dev/intent-os/issues/14)
+
+The [older live USB experiment](linux/README.md) is separate. Keep the VM installer away from physical devices. Android remains the reference implementation.
+
+## Android Home
+
 An optional Android Home activity turns a prompt into typed capabilities. Android owns device operations, notes and native views. A Rust process on the cloud host validates plans and owns the fictional Bank ABC ledger. [Sprint status and acceptance](https://github.com/dock108dev/intent-os/issues/1).
 
 ## Try the cloud prototype

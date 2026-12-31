@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Unprivileged. No mounts, host block devices, or user home directories.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+src=$PWD/linux/vm
+revision=$(git rev-parse HEAD)
+if ! git diff --quiet HEAD -- linux controller android/src sources; then revision+=-modified; fi
+cd .cloud/linux
+test -s vmlinuz && test -x payload/intent-os/home || exit 1
+test "$(ls -A payload/intent-os | LC_ALL=C sort | paste -sd ' ')" = "android-json.jar classes home intent jre windows"
+test "$(find payload/intent-os/windows -type f | wc -l)" = 36
+umask 022
+work=$(mktemp -d "$PWD/image.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+ln -s "$PWD/base" "$work/base"
+ln -s "$PWD/payload" "$work/payload"
+cp vmlinuz "$work/"
+cd "$work"
+mkdir -p iso rd/{bin,dev,sys,proc,root,media,drivers} root/{home,proc,sys,dev,run,tmp,var/log,usr/bin,usr/lib,etc/X11}
+install "$(command -v busybox)" rd/bin/busybox
+if readelf -l rd/bin/busybox | grep -q INTERP; then echo "Install busybox-static" >&2; exit 1; fi
+install "$src/init" rd/init
+modules=base/usr/lib/modules/7.3.4-2-t2-noble/kernel
+n=0
+for name in bochs psmouse soundcore snd snd-timer snd-pcm snd-dummy; do
+    cp "$(find "$modules" -name "$name.ko" -print -quit)" "rd/drivers/$((++n))-$name.ko"
+done
+boot() {
+    (cd rd; find . -print0 | sort -z | cpio --null --quiet -o --owner=0:0 -H newc | gzip -1) >initrd
+    cat >grub.cfg <<CFG
+set root=($2)
+linux /vmlinuz console=tty0 console=ttyS0,115200 quiet panic=3
+initrd /initrd
+boot
+CFG
+    grub-mkstandalone -O x86_64-efi -d "${GRUB_DIR:-/usr/lib/grub/x86_64-efi}" \
+        --locales="" --fonts="" --themes="" --modules="part_gpt fat iso9660 linux" --install-modules="normal linux fat part_gpt iso9660" \
+        -o BOOTX64.EFI "boot/grub/grub.cfg=grub.cfg"
+    truncate -s 64M "$1"
+    mkfs.fat -F 32 "$1" >/dev/null
+    mmd -i "$1" ::EFI ::EFI/BOOT
+    mcopy -i "$1" BOOTX64.EFI ::EFI/BOOT/
+    mcopy -i "$1" vmlinuz initrd ::/
+}
+boot esp hd0,gpt1
+# Booting the CD uses the El Torito FAT image, visible to GRUB via its own device.
+touch rd/installer
+mkdir -p rd/lib64 rd/lib
+cp -L base/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 rd/lib64/
+cp -L base/usr/lib/x86_64-linux-gnu/libc.so.6 rd/lib/
+cp base/usr/bin/cmp rd/cmp
+cp "$modules"/drivers/ata/{libahci,ahci}.ko "$modules"/fs/isofs/isofs.ko rd/
+boot iso/efi.img cd0
+cp vmlinuz initrd iso/
+
+cp -a payload/intent-os root/
+java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -cp root/intent-os/classes:root/intent-os/android-json.jar \
+    -d root/verify "$src"/../tests/{Smoke,Walkthrough}.java
+cp rd/bin/busybox root/usr/bin/
+cp base/usr/bin/{xinit,udevadm,amixer,xkbcomp,setpriv,xdpyinfo,xauth,xset} root/usr/bin/
+cp -a base/usr/lib/{xorg,udev,locale,systemd,os-release} root/usr/lib/
+rm -f root/usr/lib/xorg/modules/drivers/{amdgpu,ati,intel,nouveau,qxl,radeon,vesa,vmware}_drv.so root/usr/lib/xorg/modules/{libglamoregl.so,extensions/libglx.so}
+cp -a base/usr/share root/usr/
+cp -a base/etc/{fonts,os-release} root/etc/
+ln -s usr/bin root/bin
+ln -s usr/lib root/lib
+ln -s usr/lib/x86_64-linux-gnu root/lib64
+python3 "$src/libraries.py" root
+chmod 755 root/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+install "$src/session" "$src/start-home" root/
+printf 'root:x:0:0:root:/root:/bin/sh\nintent:x:1000:1000:Intent:/home/intent:/bin/sh\n' >root/etc/passwd
+printf 'root:x:0:\nintent:x:1000:\n' >root/etc/group
+printf '%s\n' "$revision" >root/etc/intent-version
+(cd root; find intent-os -type f -print0 | sort -z | xargs -0 sha256sum >etc/intent.sha256)
+chmod -R a+rX,go-w root
+# mke2fs reads a root-owned tar stream without requiring root on the host.
+tar --owner=0 --group=0 -cf system.tar -C root .
+mkfs.ext4 -q -F -b 4096 -L IntentRoot -d system.tar root.fs 957M
+truncate -s 1G disk
+sgdisk -n 1:2048:+64M -t 1:ef00 -n 2:0:+957M -t 2:8300 disk >/dev/null
+dd if=esp of=disk bs=1M seek=1 conv=notrunc,sparse status=none
+dd if=root.fs of=disk bs=1M seek=65 conv=notrunc,sparse status=none
+python3 "$src/extents.py"
+xorriso -as mkisofs -quiet -R -V INTENT_VM -e efi.img -no-emul-boot -o installer.iso iso
+mv installer.iso ../intent-vm.iso
+(cd ..; sha256sum intent-vm.iso | tee intent-vm.iso.sha256)
