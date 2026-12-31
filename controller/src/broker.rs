@@ -8,8 +8,35 @@ use std::{
 };
 
 #[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "lowercase")]
+enum Source {
+    Replay,
+    Yankees,
+    Social,
+    Score,
+    Feed,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "lowercase")]
+enum Game {
+    Resume,
+    Board,
+    Hint,
+    Hide,
+    Left,
+    Right,
+    Forward,
+    Retry,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "name", deny_unknown_fields)]
 enum Action {
+    #[serde(rename = "source.review")]
+    Review { source: Source },
+    #[serde(rename = "rover.command")]
+    Rover { command: Game },
     #[serde(rename = "device.get_status")]
     Status {},
     #[serde(rename = "device.set_media_volume")]
@@ -42,6 +69,47 @@ pub enum Request {
 pub fn fixture(prompt: &str) -> Result<String, String> {
     use Action::*;
     let actions = match prompt {
+        "Review the replay." => vec![Review {
+            source: Source::Replay,
+        }],
+        "Catch me up on the live Yankees game. What did I miss since I last checked?" => {
+            vec![Review {
+                source: Source::Yankees,
+            }]
+        }
+        "Any posts I missed since I was last on Instagram?" => vec![Review {
+            source: Source::Social,
+        }],
+        "Check the score." => vec![Review {
+            source: Source::Score,
+        }],
+        "Browse the feed." => vec![Review {
+            source: Source::Feed,
+        }],
+        "Resume my game. What was I trying to do?" => vec![Rover {
+            command: Game::Resume,
+        }],
+        "Show the board" => vec![Rover {
+            command: Game::Board,
+        }],
+        "Give me a hint" | "Would the other path work?" => vec![Rover {
+            command: Game::Hint,
+        }],
+        "Play here in chat" => vec![Rover {
+            command: Game::Hide,
+        }],
+        "Rotate right" => vec![Rover {
+            command: Game::Right,
+        }],
+        "Rotate left" => vec![Rover {
+            command: Game::Left,
+        }],
+        "Move forward one tile." => vec![Rover {
+            command: Game::Forward,
+        }],
+        "Retry last move" => vec![Rover {
+            command: Game::Retry,
+        }],
         "Show me my battery level and turn media volume down to about 30 percent." => {
             vec![Status {}, Volume { percent: 30 }]
         }
@@ -97,6 +165,8 @@ impl Broker {
         let steps = &plan.actions[..];
         // Validate the complete sequence before releasing any effects to Android.
         match steps {
+            [Review { source }] => return Ok(json!({"review":source})),
+            [Rover { command }] => return Ok(json!({"rover":command})),
             [Balance {}] => return Ok(json!({"balance":self.balance})),
             [Withdraw { cents }] | [Balance {}, Withdraw { cents }] => {
                 if *cents == 0 || *cents > self.balance {
@@ -179,6 +249,11 @@ mod tests {
         let mut b = Broker::open("target/no-ledger".into()).unwrap();
         for action in [
             r#"{"name":"shell"}"#,
+            r#"{"name":"source.review","source":"https://example.com"}"#,
+            r#"{"name":"source.review","source":"replay","script":"x"}"#,
+            r#"{"name":"source.review","source":"social"},{"name":"notes.list"}"#,
+            r#"{"name":"rover.command","command":"win"}"#,
+            r#"{"name":"rover.command","command":"forward","revision":3}"#,
             r#"{"name":"device.get_status","cmd":"ls"}"#,
             r#"{"name":"device.set_media_volume","percent":101}"#,
             r#"{"name":"demo_bank.withdraw","cents":0}"#,

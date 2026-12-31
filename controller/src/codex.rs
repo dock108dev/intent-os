@@ -13,6 +13,10 @@ const INSTRUCTIONS: &str = r#"developer_instructions='''
 Plan only for Intent OS. Never use tools, execute code, approve an action or claim it ran.
 Return an actions array in request order. For unsafe, ambiguous, unsupported or partly
 unsupported requests return an empty actions array. Pick one of these groups only.
+- For the synthetic demos only, source.review alone (source yankees or social for
+  catch-up, score or feed for simple browsing, replay for the test log). No live access.
+- rover.command alone (command resume, board, hint, hide, left, right, forward or retry).
+  Use hint for advice. Only propose a movement for an explicit one-step request.
 - Any subset, once each: device.get_status (includes battery), notes.list,
   device.set_media_volume (percent, integer 0 to 100).
 - notes.create alone (text, preserve the requested content, maximum 512 bytes).
