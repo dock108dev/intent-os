@@ -1,6 +1,6 @@
 # Install and recover Intent OS in QEMU
 
-Use a **new disposable x86-64 UEFI VM** on a private Linux host. Use synthetic information and invented passphrases only. Read the [candidate record and trust boundaries](SPRINT5.md) before starting. No hardware installation is qualified.
+Use a **new disposable x86-64 UEFI VM** on a private Linux host. Use synthetic information and invented passphrases only. Read the [candidate record and trust boundaries](SPRINT6.md) before starting. No hardware installation is qualified.
 
 ## Install and enroll offline
 
@@ -42,25 +42,60 @@ linux/vm/run boot trial
 
 After key verification, choose and confirm a replacement. Wait for `RECOVERY COMPLETE` and power-off. The recovery key remains valid. If interrupted during replacement, retry recovery with that key. Verify that the former passphrase fails and the replacement succeeds. Old disk copies retain the earlier key slots. Loss of both unlock methods loses access to this disk. Keep a separate verified backup.
 
-## Backup and independent restore
+<a id="backup-and-independent-restore"></a>
 
-Shut down Home. Run each command after the previous VM exits. For backup enter the source passphrase. For restore enter the newly enrolled destination passphrase. Each report is an authenticated, short-lived console readback outside Home. Compare the withdrawal ID, sequence, cents, file digests and move receipts privately. Keep a separate trusted record of the latest checkpoint. Use report after saving activity.
+## Back up and compare a checkpoint
+
+Shut down Home and wait for QEMU to exit. A **backup** uses the source passphrase. A **restore** uses the newly enrolled destination’s passphrase. These are separate offline operations. Never send keys, passphrases, reports or comparison references to Home or GitHub.
+
+1. Choose three unused paths. Run the authenticated report and record the full receipt ID, sequence, exact fictional cents and progress privately. Run backup and wait for `BACKUP VERIFIED`, `PROFILE SEALED`, power-off and process exit. Discard incomplete outputs. Keep the previous good backup until the new one restores.
+2. Store the 320 MiB archive, its 1 MiB key and the private 1 MiB reference separately. The reference contains a version label and the full SHA-256 of this encrypted export. Keep it independently with your record of the work. Anyone with it can recognize a copy. It cannot unlock the backup or authorize import. A second export of the same activity normally has a different reference.
+3. Install a fresh VM. Enroll with a new local passphrase and separate recovery disk. **Do not start Home on the destination.** Even an empty Home session consumes eligibility. Use `report` to check for “Unused enrollment”. Keep only one VM attached to any given disk.
 
 ```bash
+umask 077
+mkdir -p .cloud/references
 linux/vm/run report trial
-linux/vm/run backup trial --archive .cloud/archives/checkpoint.raw --archive-key .cloud/media/checkpoint.raw
+linux/vm/run backup trial --archive .cloud/archives/B.raw \
+  --archive-key .cloud/media/B.raw --reference .cloud/references/B.raw
 linux/vm/run install replacement
 linux/vm/run enroll replacement --key-disk .cloud/media/replacement.raw
-linux/vm/run restore replacement --archive .cloud/archives/checkpoint.raw --archive-key .cloud/media/checkpoint.raw
+linux/vm/run restore replacement --archive .cloud/archives/B.raw \
+  --archive-key .cloud/media/B.raw --reference .cloud/references/B.raw
+```
+
+The directory names illustrate separate media in this private lab. The host can inspect or replace all of them. Supply the reference for the checkpoint you **want**, even when the selected pair might be older. For example, to test A against B, change both archive and key paths to A and keep the reference path at B. Filename and modification time play no role.
+
+### At the private preview
+
+At the initial locked prompt the guest always mentions Home. Authenticate only in the offline operation you launched. Read the bank balance and last withdrawal, note and pin presence, unseen count across saved review windows and Rover position. The console also shows the full reference. Never rely on a screenshot in Home. No user text from the archive appears here. The review count covers saved revisions only. A missing receipt cannot rule out earlier activity.
+
+| Guest result | What to do |
+|---|---|
+| Different checkpoint | Import is blocked. Enter exits. Wait for sealing and shutdown, then try another pair on this same destination. |
+| Matches your reference | This is the identified export. Compare the facts with your own record. Press **R**, release it, read the consequence, then **Y** only if certain. |
+| No reference | Sprint 5 pairs are supported. If you have lost the reference, omit the entire `--reference` argument. Independently reconcile the history. If you knowingly accept the uncertainty, press **U**, release it, then **Y**. Never remove a mismatching reference just to get past the warning. |
+| Invalid archive, key, activity or reference | Nothing imported. Verify the media. A damaged archive and a swapped key can look identical. An unsupported reference or invalid saved state cannot be used. |
+| Destination unavailable | Use `report` with media detached. Do not reset a used profile. |
+
+**Recency is unknown in every case.** A valid old pair still opens, even if a newer withdrawal exists. An old reference replayed with its own pair will match. Do not resume two branches of a fictional ledger.
+
+This screen uses the keyboard. Enter, Esc or L cancels before Y. Release keys between steps. Two minutes without completing the decision cancels it. Rechecking also has to finish within the deadline. **Y ends the cancellation window.** Keep the VM running. The guest checks the selection and unused profile again before copying. A refusal or cancellation exits the launcher unsuccessfully by design. Wait for `PROFILE SEALED` and exit. A changed input requires a new preview. If confirmation expires during rechecking after Y, no import takes place. The filesystem may already have updated its metadata. Use the detached report to check eligibility before retrying.
+
+### Verify before continuing
+
+After `RESTORE VERIFIED`, sealing and process exit, leave the archive, reference and all keys detached. Authenticate with the destination passphrase. If the result disappears or shutdown fails, **check the report first**. Do not assume failure or submit the action again.
+
+```bash
 linux/vm/run report replacement
 linux/vm/run boot replacement
 ```
 
-Wait for `BACKUP VERIFIED` and `RESTORE VERIFIED`. The 320 MiB archive uses a new key on a separate 1 MiB medium. Keep that pair identifiable by date and version, store them apart, and retain a known-good generation until the new one restores. Both are required. Restore checks the encrypted bytes before opening the archive. It requires a freshly enrolled, unused destination. A failed digest leaves it unused. An interrupted import can require a fresh installation. A valid old pair can reproduce outdated balances and review progress on a **new** disk. Reconcile the checkpoint with later activity before continuing. Never resume two branches of the same ledger.
+An unused enrollment can retry. If the report shows **Recovery required**, or the profile fails to open, preserve the source and verified backup and restore to another newly enrolled VM. A cut after enrollment is withdrawn can leave that destination unusable. Never reinitialize the ledger. If a report is available, match the last ID, cents, progress, move receipts and saved file digests with the known checkpoint. Stop on disagreement. Use F12 after boot and reopen the pin and selected posts. At B2 east with one move left, Retry must spend nothing. Forward once should dock at C2. Shut down and verify after a cold boot.
 
 ## Build a candidate from source
 
-Use a fresh checkout of `58c326d90a877f6e012f71239074bf08b6c7fc58` for the [ordinary Sprint 5 candidate](SPRINT5.md), with at least 20 GiB free. The build host needs Internet access for upstream downloads. The VM itself runs disconnected.
+Use a fresh checkout of `f39538fd2f4ccbb6fc107dc8f636fcf52ed78413` for the [ordinary Sprint 6 candidate](SPRINT6.md), with at least 20 GiB free. The build host needs Internet access for upstream downloads. The VM itself runs disconnected.
 
 - Use JDK 21 with the compiler module, Rust 1.88, a C linker, curl, Python 3.12, Playwright 1.62.0 and sandbox-capable Chromium. The [reference setup](../README.md) provides Rust via `scripts/setup` if needed. An existing Cargo toolchain also works.
 - On Debian 13 use libc6-dev for static linking, libfaketime (set `FAKETIME_LIB` to the absolute libfaketime.so.1 path if installed locally), binutils, cpio, gzip, tar, busybox-static, gdisk, grub-common, grub-efi-amd64-bin, dosfstools, mtools, e2fsprogs 1.47.2 with tar input support, squashfs-tools, xorriso, Xvfb and xauth. Use the distribution's standard mke2fs configuration. User-local installations can specify `MKE2FS_CONFIG` and `GRUB_DIR` (the x86_64-efi module directory).
@@ -88,7 +123,7 @@ After a clean shutdown, run `linux/vm/inspect trial --marker-file .cloud/marker`
 
 ## Separate regression build
 
-Wait for all installers to exit. Keep the ISO and checksum unchanged throughout each install. The launcher verifies the path before QEMU reads it and cannot detect every subsequent replacement. Preserve the ordinary ISO and checksum elsewhere first. The following replaces both local files. Use a fresh name and keep the generated test recovery medium private.
+Wait for all installers to exit. Keep the ISO and checksum unchanged throughout each install. The Linux launcher checks the digest of a sealed in-memory copy and passes that same copy to QEMU. Allow about 315 MiB extra host memory during installation. A compromised host can still replace both the expected hash and payload. Preserve the ordinary ISO and checksum elsewhere first. The following replaces both local files. Use a fresh name and keep the generated test recovery medium private.
 
 ```bash
 linux/vm/image --regression

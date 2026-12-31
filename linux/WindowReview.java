@@ -22,12 +22,7 @@ final class WindowReview {
     }
 
     void begin() throws Exception {
-        JSONArray rows=w.getJSONArray("events");
-        for(int i=0;i<rows.length();i++) {
-            JSONObject e=rows.getJSONObject(i);
-            if("yankees".equals(w.getString("source")) ||
-                    e.getString("time").compareTo("2026-06-13T18:30:00-04:00")>=0) all.add(e);
-        }
+        all.addAll(ReviewStore.items(w));
         if(baseline && ReviewStore.complete(w)) {
             if(view.equals("feed") && !all.isEmpty()) { post(0); return; }
             h.start(view.equals("score")?"Score lookup":"Feed · Empty");
@@ -68,8 +63,8 @@ final class WindowReview {
     void summary(boolean full) throws Exception {
         state=h.history.state(w);
         var pending=all.stream().filter(e->!ReviewStore.includes(state,"ack",e)).toList();
-        var shown=full || !writable?List.copyOf(all):pending.stream()
-                .filter(e->!ReviewStore.includes(state,"viewed",e)).toList();
+        var shown=full || !writable?List.copyOf(all):all.stream()
+                .filter(e->ReviewStore.unseen(state,e)).toList();
         header();
         if(!w.optString("summary").isEmpty()) h.text(w.getString("summary"));
         if(writable && !full && pending.isEmpty()) {

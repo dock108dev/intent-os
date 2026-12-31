@@ -31,6 +31,15 @@ for name in notes dashboard.txt reviews rover; do
         cp "$file" "$stage/data/"
     fi
 done
+# Freeze exactly the bounded bytes about to be checked, out of reach of
+# either parser. Only the offline archive command requests this snapshot.
+if test "${2:-}" = snapshot; then
+    dest=/run/secret/selected
+    mkdir "$dest" "$dest/ledger" "$dest/intent"
+    mkdir -p "$dest/$dir"
+    cp "$stage/ledger/balance.json" "$dest/ledger/"
+    cp -R "$stage/data/." "$dest/$dir/"
+fi
 chown -R 1002:1002 "$stage/ledger"
 chown -R 1000:1000 "$stage/data"
 peer() {
@@ -40,5 +49,6 @@ peer() {
 }
 (cd "$stage/data"; peer 1000 /intent-os/jre/bin/java -Xmx64m -XX:-UsePerfData \
     -XX:+DisableAttachMechanism -XX:-CreateCoredumpOnCrash -XX:ErrorFile=/dev/null \
-    -cp /intent-os/classes:/intent-os/json.jar os.intent.ProfileCheck) >/dev/null 2>&1
+    -cp /intent-os/classes:/intent-os/json.jar os.intent.ProfileCheck) >"$stage/summary" 2>/dev/null
 (cd "$stage/ledger"; peer 1002 /intent-os/intent report)
+cat "$stage/summary"

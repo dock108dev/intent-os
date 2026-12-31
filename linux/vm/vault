@@ -67,9 +67,9 @@ enroll)
     chown -R 1000:1000 /home/intent
     chown -R 1002:1002 /home/ledger
     touch /home/.unused
-    sync
+    sync -f /home
     touch /home/.enrolled
-    sync
+    sync /home/.enrolled /home
     umount /home
     cryptsetup close profile
     show 'Enrollment complete. Detach recovery media and boot normally.'
@@ -105,10 +105,18 @@ unlock)
         sleep 2
     done
     rm -f "$key"
-    mount -t ext4 -o nodev,nosuid,noexec /dev/mapper/profile /home
-    test -f /home/.enrolled
-    test -s /home/ledger/balance.json
-    show 'Opening Home...'
+    options=nodev,nosuid,noexec
+    if test "$2" = restore; then options=ro,noload,$options; fi
+    if ! mount -t ext4 -o "$options" /dev/mapper/profile /home ||
+       ! test -f /home/.enrolled || ! test -s /home/ledger/balance.json; then
+        show 'Recovery required. Stop. Restore to a new installation.'
+        echo 'RECOVERY REQUIRED'
+        if grep -q ' /home ' /proc/mounts; then umount /home; fi
+        cryptsetup close profile
+        sleep 5
+        exit 1
+    fi
+    show 'Authenticated. Opening the selected operation...'
     df -k /home
     echo UNLOCKED
     ;;

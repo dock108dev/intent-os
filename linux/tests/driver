@@ -9,12 +9,21 @@ if ! test -e /run/profile-checked; then
     printf 47123 >"$scratch/ledger/balance.json"
     printf 'synthetic control\n' >"$scratch/outside"
     cp "$scratch/outside" "$state/notes"
-    /profile "$scratch" | grep -q '(47123 cents)'
+    /profile "$scratch" >"$scratch/summary"
+    grep -q '(47123 cents)' "$scratch/summary"
+    grep -q 'No saved receipt' "$scratch/summary"
+    grep -q 'Notes: present    Pin: none' "$scratch/summary"
+    grep -q 'Rover: none' "$scratch/summary"
+    if grep -q 'synthetic control' "$scratch/summary"; then exit 1; fi
     reject() {
         if /profile "$scratch" >/dev/null 2>&1; then exit 1; fi
         test "$(cat "$scratch/outside")" = 'synthetic control'
     }
     rm "$state/notes"
+    ln -s "$scratch/outside" "$state/unexpected"
+    /profile "$scratch" >/dev/null
+    test "$(cat "$scratch/outside")" = 'synthetic control'
+    rm "$state/unexpected"
     ln -s "$scratch/outside" "$state/notes"
     reject
     rm "$state/notes"

@@ -63,10 +63,14 @@ case "$mode" in
 enroll|recover) /vault "$mode" ;;
 boot|report|backup|restore)
 while true; do
-    /vault unlock
+    /vault unlock "$mode"
     case "$mode" in
     backup|restore)
-        /archive "$mode"
+        /archive "$mode" || {
+            printf '\033[2J\033[H\033[3JCompletion unknown. Check a report before continuing.\n' >/dev/tty2
+            echo 'SESSION FAILED'
+            sleep 4
+        }
         touch /run/shutdown ;;
     report)
         # Local authenticated readback. No user content is written to serial.
@@ -74,6 +78,7 @@ while true; do
             cd /home
             printf '\033[2J\033[H\033[3J'
             echo 'Intent OS    /    Saved state verification'
+            if test -f .unused; then echo 'Unused enrollment. No import.'; fi
             /profile /home
             sha256sum ledger/balance.json
             if test -d intent/.local/state/intent-os; then
@@ -91,7 +96,7 @@ while true; do
         touch /run/shutdown ;;
     boot)
     rm -f /home/.unused
-    sync
+    sync /home
     mkdir -p /tmp/.X11-unix
     chmod 1777 /tmp/.X11-unix
     touch "$XAUTHORITY"
@@ -110,7 +115,7 @@ while true; do
     chvt 2 ;;
     esac
     sync
-    umount /home
+    if grep -q ' /home ' /proc/mounts; then umount /home; fi
     cryptsetup close profile
     test ! -e /dev/mapper/profile
     echo 'PROFILE SEALED'

@@ -1,40 +1,85 @@
 #!/bin/sh
-# Offline backup and restore. Run only before Home, from the trusted session.
+# Trusted offline session only. No Home, X, concurrent profile writer or IPC.
 set -eu
 umask 077
+mode=$1
 archive=/run/archive
-key=/run/secret/backup-key
-trap 'rm -f "$key"' EXIT
+work=/run/secret
+key=$work/backup-key
+selected=$work/selected
+dir=intent/.local/state/intent-os
+outcome='RESTORE REFUSED'
+reason='Invalid archive or key. Check the pair. No import.'
+if test "$mode" = backup; then
+    outcome='BACKUP FAILED'
+    reason='Keep the previous backup. Retry with fresh media.'
+fi
+clear() { printf '\033[2J\033[H\033[3J' >/dev/tty2; }
+show() { printf '%s\n' "$@" >/dev/tty2; }
+close_archive() {
+    if grep -q ' /run/archive ' /proc/mounts; then umount "$archive"; fi
+    if test -e /dev/mapper/archive; then cryptsetup close archive; fi
+}
+finish() {
+    trap - EXIT
+    clear
+    close_archive
+    rm -rf "$work"
+    echo "$outcome"
+    show "$outcome" "$reason"
+    sleep 4
+    clear
+    exit 0
+}
+trap finish EXIT
 mkdir -p "$archive"
 test "$(cat /sys/block/vdb/serial)" = INTENT-ARCHIVE
 test "$(cat /sys/block/vdc/serial)" = INTENT-BACKUP-KEY
 test "$(cat /sys/block/vdb/size)" = 655360
 test "$(cat /sys/block/vdc/size)" = 2048
+reference() {
+    test "$(cat /sys/block/vdd/serial)" = INTENT-REFERENCE
+    test "$(cat /sys/block/vdd/size)" = 2048
+}
 digest() {
-    hash=$(sha256sum /dev/vdb)
+    blockdev --flushbufs "$1" || return 1
+    hash=$(sha256sum "$1") || return 1
     printf '%s' "${hash%% *}"
 }
-# Trust only the separately kept key medium. Check its digest before parsing
-# or mounting an archive. Never import staging files or approval state.
+# Bind all bytes, including padding. No labels, dates, user text or unlock data.
+make_reference() {
+    printf 'Intent-v1 %s\n' "$checksum" >"$work/reference"
+    truncate -s 1048576 "$work/reference"
+}
+eligible() {
+    test -f /home/.enrolled
+    test -f /home/.unused
+    test ! -e /home/intent/.local
+    test ! -L /home/intent/.local
+    printf 50000 | /usr/bin/cmp - /home/ledger/balance.json
+}
 transfer() {
-    src=$1
-    dst=$2
-    for name in notes dashboard.txt reviews rover; do
-        file=intent/.local/state/intent-os/$name
-        if test -e "$src/$file"; then
-            cp "$src/$file" "$dst/$file"
-            /usr/bin/cmp "$src/$file" "$dst/$file"
+    dst=$1
+    for file in "$dir/notes" "$dir/dashboard.txt" "$dir/reviews" "$dir/rover" ledger/balance.json; do
+        if test -f "$selected/$file"; then
+            if test "$2" = copy; then
+                cp "$selected/$file" "$dst/$file"
+                sync "$dst/$file"
+            fi
+            /usr/bin/cmp "$selected/$file" "$dst/$file"
+        else
+            test ! -e "$dst/$file"
         fi
     done
-    cp "$src/ledger/balance.json" "$dst/ledger/balance.json"
-    /usr/bin/cmp "$src/ledger/balance.json" "$dst/ledger/balance.json"
-    sync
 }
-case "$1" in
+case "$mode" in
 backup)
-    /profile /home >/dev/null
+    show 'Checking saved activity and blank media...'
+    reference
+    /profile /home snapshot >/dev/null
     /usr/bin/cmp -n 335544320 /dev/vdb /dev/zero
     /usr/bin/cmp -n 1048576 /dev/vdc /dev/zero
+    /usr/bin/cmp -n 1048576 /dev/vdd /dev/zero
     head -c 64 /dev/urandom >"$key"
     dd if="$key" of=/dev/vdc bs=64 count=1 conv=fsync
     /usr/bin/cmp -n 64 "$key" /dev/vdc
@@ -43,44 +88,111 @@ backup)
     cryptsetup open --key-file "$key" /dev/vdb archive
     /usr/bin/mke2fs -q -F -t ext4 -m 1 /dev/mapper/archive
     mount -t ext4 -o nodev,nosuid,noexec /dev/mapper/archive "$archive"
-    mkdir -p "$archive/intent/.local/state/intent-os" "$archive/ledger"
-    transfer /home "$archive"
-    umount "$archive"
-    cryptsetup close archive
-    checksum=$(digest)
+    mkdir -p "$archive/$dir" "$archive/ledger"
+    transfer "$archive" copy
+    sync -f "$archive"
+    close_archive
+    checksum=$(digest /dev/vdb)
     test "${#checksum}" = 64
     printf '%s' "$checksum" | dd of=/dev/vdc bs=64 seek=1 conv=fsync
     test "$checksum" = "$(dd if=/dev/vdc bs=64 skip=1 count=1)"
-    echo 'BACKUP VERIFIED'
+    make_reference
+    dd if="$work/reference" of=/dev/vdd bs=4096 conv=fsync
+    blockdev --flushbufs /dev/vdd
+    /usr/bin/cmp "$work/reference" /dev/vdd
+    outcome='BACKUP VERIFIED'
+    reason='Detach and keep the reference, archive and key separately.'
     ;;
 restore)
-    # Only a just-enrolled profile with no previous ordinary session may import.
-    test -f /home/.unused
-    test ! -e /home/intent/.local
-    test "$(cat /home/ledger/balance.json)" = 50000
-    if test "$(digest)" != "$(dd if=/dev/vdc bs=64 skip=1 count=1)"; then
-        echo 'ARCHIVE DIGEST MISMATCH'
-        exit 1
-    fi
-    head -c 64 /dev/vdc >"$key"
+    reason='Destination already used or unavailable. Use a fresh enrollment.'
+    eligible
+    reason='Invalid archive or key. Check the pair. No import.'
+    show 'Checking the backup and unused profile. Nothing imported yet.'
+    echo 'RESTORE VALIDATING'
+    target=$(digest /dev/vda3)
+    checksum=$(digest /dev/vdb)
+    head -c 1048576 /dev/vdc >"$work/key-medium"
+    test "$(wc -c <"$work/key-medium")" = 1048576
+    test "$checksum" = "$(dd if="$work/key-medium" bs=64 skip=1 count=1)"
+    head -c 64 "$work/key-medium" >"$key"
     cryptsetup open --readonly --key-file "$key" /dev/vdb archive
     mount -t ext4 -o ro,noload,nodev,nosuid,noexec /dev/mapper/archive "$archive"
-    /profile "$archive" >/dev/null
-    # A crash during import must leave an unusable target, never a partial session.
+    reason='Invalid saved activity. No import. Try another verified backup.'
+    /profile "$archive" snapshot >"$work/summary"
+    close_archive
+    comparison=missing
+    if test -b /dev/vdd; then
+        reason='Invalid reference. No import. Check your separate reference medium.'
+        reference
+        head -c 1048576 /dev/vdd >"$work/supplied"
+        head -c 75 "$work/supplied" >"$work/record"
+        test "$(wc -l <"$work/record")" = 1
+        grep -qxE 'Intent-v1 [0-9a-f]{64}' "$work/record"
+        test "$(wc -c <"$work/supplied")" = 1048576
+        /usr/bin/cmp -i 75:0 -n 1048501 "$work/supplied" /dev/zero
+        make_reference
+        comparison=match
+        /usr/bin/cmp -s "$work/reference" "$work/supplied" || comparison=different
+    fi
+    reason='Console unavailable. No import.'
+    # The deadline includes final revalidation, even on a slow device.
+    read -r start rest </proc/uptime
+    expires=$((${start%%.*} + 120))
+    clear
+    {
+        printf '\033[1;36mINTENT OS   /   RESTORE PREVIEW   /   PRIVATE\033[0m\n\n'
+        cat "$work/summary"
+        echo "Backup v1: $checksum"
+    } >/dev/tty2
+    if guard restore "$comparison"; then
+        test "$comparison" != different
+    else
+        test "$?" = 2
+        outcome='RESTORE CANCELLED'
+        reason='No import. The unused profile is still eligible. Detach media.'
+        exit 0
+    fi
+    echo 'RESTORE CONFIRMED'
+    show 'Rechecking your selection. Keep the VM running.'
+    reason='Selection changed or unreadable. No import. Check all media.'
+    current=$(digest /dev/vdb)
+    test "$checksum" = "$current"
+    blockdev --flushbufs /dev/vdc
+    /usr/bin/cmp "$work/key-medium" /dev/vdc
+    if test "$comparison" = missing; then
+        test ! -b /dev/vdd
+    else
+        blockdev --flushbufs /dev/vdd
+        /usr/bin/cmp "$work/supplied" /dev/vdd
+    fi
+    umount /home
+    current=$(digest /dev/vda3)
+    test "$target" = "$current"
+    # Keep the authenticated mapping. Recheck after any journal replay.
+    mount -t ext4 -o nodev,nosuid,noexec /dev/mapper/profile /home
+    eligible
+    read -r current rest </proc/uptime
+    reason='Confirmation expired during verification. No import.'
+    test "${current%%.*}" -lt "$expires"
+    outcome='RECOVERY REQUIRED'
+    reason='Detach media. Check a report. If blocked, restore to a new installation.'
     rm /home/.enrolled
-    sync
+    sync /home
     rm /home/.unused
-    sync
-    mkdir -p /home/intent/.local/state/intent-os
-    transfer "$archive" /home
+    sync /home
+    mkdir -p "/home/$dir"
+    transfer /home copy
     chown -R 1000:1000 /home/intent
     chown -R 1002:1002 /home/ledger
-    umount "$archive"
-    cryptsetup close archive
-    sync
+    sync -f /home
+    umount /home
+    blockdev --flushbufs /dev/mapper/profile
+    mount -t ext4 -o nodev,nosuid,noexec /dev/mapper/profile /home
+    transfer /home verify
     touch /home/.enrolled
-    sync
-    echo 'RESTORE VERIFIED'
+    sync /home/.enrolled /home
+    outcome='RESTORE VERIFIED'
+    reason='Detach media. Use report to match the receipt and progress before working.'
     ;;
 *) exit 1 ;;
 esac
