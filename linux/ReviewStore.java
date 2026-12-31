@@ -92,6 +92,23 @@ final class ReviewStore {
                 && window.optJSONArray("missing").length() == 0;
     }
 
+    // The offline preview counts exactly the revisions Home would offer.
+    static List<JSONObject> items(JSONObject window) {
+        List<JSONObject> items = new ArrayList<>();
+        JSONArray events = window.getJSONArray("events");
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject event = events.getJSONObject(i);
+            if ("yankees".equals(window.getString("source")) ||
+                    event.getString("time").compareTo("2026-06-13T18:30:00-04:00") >= 0)
+                items.add(event);
+        }
+        return items;
+    }
+
+    static boolean unseen(JSONObject state, JSONObject event) {
+        return !includes(state, "ack", event) && !includes(state, "viewed", event);
+    }
+
     static boolean includes(JSONObject state, String field, JSONObject event) {
         JSONObject revisions = state.optJSONObject(field);
         return revisions != null && revisions.optInt(event.optString("id")) >= event.optInt("revision");
