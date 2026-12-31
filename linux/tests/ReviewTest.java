@@ -14,6 +14,15 @@ public final class ReviewTest {
         var state = store.all().getJSONObject(key);
         assert ReviewStore.includes(state, "ack", new JSONObject().put("id","A").put("revision",2));
         assert !ReviewStore.includes(state, "ack", new JSONObject().put("id","A").put("revision",3));
+        JSONObject seen = new JSONObject().put("id", "B").put("revision", 1);
+        assert !ReviewStore.unseen(state, seen);
+        assert ReviewStore.unseen(state, new JSONObject().put("id", "B").put("revision", 2));
+        assert !ReviewStore.unseen(state, new JSONObject().put("id", "A").put("revision", 2));
+        JSONObject earlier = new JSONObject().put("time", "2026-06-13T18:29:59-04:00");
+        JSONObject boundary = new JSONObject().put("time", "2026-06-13T18:30:00-04:00");
+        JSONObject window = new JSONObject().put("events", new JSONArray().put(earlier).put(boundary));
+        assert ReviewStore.items(window.put("source", "social")).equals(java.util.List.of(boundary));
+        assert ReviewStore.items(window.put("source", "yankees")).size() == 2;
         for (String bad : new String[]{"null", "{}", "true", "0", "-1", "1.5", "2147483648", "\"1\""})
             reject(store, file, valid.replace(":2", ":" + bad));
         for (String bad : new String[]{"{} more", "{'x':1}", "{x:1}", "{,}", "{\"x\":1,\"x\":2}",

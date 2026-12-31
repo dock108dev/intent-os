@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Create a fresh local VM or cold-boot its disk in a new QEMU process."""
 import argparse
+import fcntl
+import hashlib
 from pathlib import Path
 import os
 import re
@@ -15,6 +17,7 @@ parser.add_argument("action", choices=["install", "enroll", "recover", "boot", "
 parser.add_argument("name", help="new disposable VM name for install")
 parser.add_argument("--key-disk", type=lambda p: Path(p).absolute())
 parser.add_argument("--archive", type=lambda p: Path(p).absolute())
+parser.add_argument("--reference", type=lambda p: Path(p).absolute(), help="separate private checkpoint reference medium")
 parser.add_argument("--archive-key", type=lambda p: Path(p).absolute())
 parser.add_argument("--memory-mib", type=int, choices=(512, 768, 1024, 4096), default=4096)
 parser.add_argument("--headless", action="store_true")
@@ -28,13 +31,30 @@ vm = Path("vm-" + args.name)
 disk = vm / "disk.raw"
 nvram = vm / "vars.fd"
 install = args.action == "install"
+# A path may be replaced after preflight. Check and pass the same sealed
+# snapshot to QEMU. The expected hash and host still have to be trusted.
+fds = []
 if install:
-    subprocess.run(["sha256sum", "-c", "intent-vm.iso.sha256"], check=True)
+    expected = Path("intent-vm.iso.sha256").read_text()
+    iso = os.memfd_create("installer", os.MFD_ALLOW_SEALING)
+    fds.append(iso)
+    with Path("intent-vm.iso").open("rb") as source, os.fdopen(iso, "w+b", closefd=False) as image:
+        shutil.copyfileobj(source, image)
+        image.flush()
+        # linux/fcntl.h on x86-64. Some Python builds omit these names.
+        add_seals = getattr(fcntl, "F_ADD_SEALS", 1033)
+        seal_all = 0x000f  # SEAL | SHRINK | GROW | WRITE
+        fcntl.fcntl(iso, add_seals, seal_all)
+        image.seek(0)
+        digest = hashlib.file_digest(image, "sha256").hexdigest()
+        if expected.strip() != digest + "  intent-vm.iso":
+            parser.error("installer checksum mismatch")
+        image.seek(0)
     vm.mkdir()
     with disk.open("xb") as f:
         f.truncate(1024**3)
     shutil.copyfile(firmware / "OVMF_VARS_4M.fd", nvram)
-    shutil.copyfile("intent-vm.iso.sha256", vm / "iso.sha256")
+    (vm / "iso.sha256").write_text(expected)
 if vm.is_symlink() or any(p.is_symlink() or not p.is_file() or p.stat().st_nlink != 1
                           for p in [disk, nvram]):
     parser.error("expected private regular files")
@@ -50,7 +70,7 @@ cmd = ["qemu-system-x86_64", "-no-user-config", "-nodefaults", "-machine", "q35"
        "-drive", f"if=none,id=target,format=raw,file={disk}",
        "-device", "virtio-blk-pci,drive=target,serial=INTENT-DISPOSABLE" + (",bootindex=2" if install else ",bootindex=1")]
 if install:
-    cmd += ["-drive", "if=none,id=cd,format=raw,readonly=on,media=cdrom,file=intent-vm.iso",
+    cmd += ["-drive", f"if=none,id=cd,format=raw,readonly=on,media=cdrom,file=/proc/self/fd/{iso}",
             "-device", "ide-cd,drive=cd,bootindex=1"]
 def medium(path, name, serial, mib, new):
     if not path or "," in str(path):
@@ -75,9 +95,15 @@ if args.action in ("backup", "restore"):
     new = args.action == "backup"
     if not args.archive or not args.archive_key or args.archive == args.archive_key:
         parser.error("choose separate --archive and --archive-key paths")
+    if new and not args.reference:
+        parser.error("choose a separate --reference output")
+    if args.reference and args.reference in (args.archive, args.archive_key):
+        parser.error("keep the reference separate")
     medium(args.archive, "archive", "INTENT-ARCHIVE", 320, new)
     medium(args.archive_key, "backupkey", "INTENT-BACKUP-KEY", 1, new)
-elif args.archive or args.archive_key:
+    if args.reference:
+        medium(args.reference, "reference", "INTENT-REFERENCE", 1, new)
+elif args.archive or args.archive_key or args.reference:
     parser.error("detach archives during normal use")
 if args.headless or install:
     cmd += ["-display", "none"]
@@ -87,7 +113,7 @@ if data := os.getenv("QEMU_DATA"):
     cmd += ["-L", data + "/qemu", "-L", data + "/seabios"]
 start = time.monotonic()
 with (run / "serial.log").open("w") as log, subprocess.Popen(
-        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as proc:
+        cmd, pass_fds=fds, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as proc:
     deadline = Timer(600, proc.kill)
     if args.action in ("install", "demo"):
         deadline.start()
@@ -104,6 +130,14 @@ if args.action in ("enroll", "recover"):
     markers = ["ENROLLMENT COMPLETE" if args.action == "enroll" else "RECOVERY COMPLETE", "POWER OFF"]
 if args.action in ("backup", "restore", "report"):
     markers = [args.action.upper() + " VERIFIED", "POWER OFF"]
+if "RECOVERY REQUIRED" in report:
+    raise SystemExit("Recovery required. Detach media. Check a report or restore to a fresh installation.")
+if args.action in ("backup", "restore"):
+    if proc.returncode or "SESSION FAILED" in report or "POWER OFF" not in report or "PROFILE SEALED" not in report:
+        raise SystemExit("Completion unconfirmed. Detach media. Check an authenticated report before continuing.")
+    for outcome in ("RESTORE CANCELLED", "RESTORE REFUSED", "BACKUP FAILED"):
+        if outcome in report:
+            raise SystemExit(outcome)
 if args.action == "demo":
     markers.append("PASS process recovery" if "COMPOSER first" in report
                    else "PASS second cold boot and continued operation")

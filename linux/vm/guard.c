@@ -64,7 +64,24 @@ static long now(void) {
 
 #include "control.h"
 
+static void inputs(void) {
+    for (int i = 0; i < 32; i++) {
+        char path[64];
+        snprintf(path,sizeof path,"/dev/input/event%d",i);
+        int fd = open(path,O_RDONLY|O_NONBLOCK|O_CLOEXEC);
+        if (fd >= 0) {
+            int clock = CLOCK_MONOTONIC;
+            check(ioctl(fd, EVIOCSCLOCKID, &clock) == 0);
+            devices[count++] = (struct pollfd){fd, POLLIN, 0};
+        }
+    }
+    check(count > 0);
+}
+
+#include "restore.h"
+
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "restore")) return restore(argv[2]);
     if (argc == 2) return secret(argv[1]);
     check(argc == 1);
     int req[2], reply[2], pair[2];
@@ -80,17 +97,7 @@ int main(int argc, char **argv) {
     check(dup2(pair[0], channel) == channel && close_range(4, ~0U, 0) == 0);
     tty = open("/dev/tty3", O_RDWR|O_NOCTTY|O_CLOEXEC);
     check(tty >= 0);
-    for (int i = 0; i < 32; i++) {
-        char path[64];
-        snprintf(path,sizeof path,"/dev/input/event%d",i);
-        int fd = open(path,O_RDONLY|O_NONBLOCK|O_CLOEXEC);
-        if (fd >= 0) {
-            int clock = CLOCK_MONOTONIC;
-            check(ioctl(fd, EVIOCSCLOCKID, &clock) == 0);
-            devices[count++] = (struct pollfd){fd, POLLIN, 0};
-        }
-    }
-    check(count > 0);
+    inputs();
     // Report only the identity and capability masks, never the command line.
     fprintf(stderr, "Session processes Home=%d broker=%d\n", home, broker);
     long deadline = now() + 300000;
