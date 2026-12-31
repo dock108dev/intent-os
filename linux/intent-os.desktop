@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Intent Home
+Comment=Local requests, synthetic catch-up and rover
+Exec=/intent-os/home
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;

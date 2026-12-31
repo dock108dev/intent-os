@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+umask 077
+app=$(dirname "$(readlink -f "$0")")
+state=${XDG_STATE_HOME:-"$HOME/.local/state"}/intent-os
+mkdir -p "$state"
+cd "$state"
+exec "$app/jre/bin/java" -Xmx192m -Dawt.useSystemAAFontSettings=on \
+    -cp "$app/classes:$app/android-json.jar" os.intent.Desktop "$app" "${1:-recording}"

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# UEFI USB smoke test with a disposable firmware variable store, no NIC or target disk.
+set -euo pipefail
+cd "$(dirname "$0")/../.cloud/linux"
+umask 077
+sha256sum -c intent-os-t2.iso.sha256
+firmware=${OVMF_DIR:-/usr/share/OVMF}
+vm=$(mktemp -d "$PWD/boot.XXXXXXXX")
+cp "$firmware/OVMF_VARS_4M.fd" "$vm/vars.fd"
+echo "Disposable VM state in $vm"
+args=()
+if [[ -n ${QEMU_DATA:-} ]]; then args+=(-L "$QEMU_DATA/qemu" -L "$QEMU_DATA/seabios"); fi
+if [[ ${1:-} == --headless ]]; then
+    args+=(-display none -monitor "unix:$vm/monitor,server=on,wait=off")
+fi
+exec qemu-system-x86_64 "${args[@]}" -machine q35 -accel tcg,thread=multi -cpu max \
+    -smp 2 -m 3584 -nic none -vga std -no-reboot -serial "file:$vm/serial.log" \
+    -drive "if=pflash,format=raw,readonly=on,file=$firmware/OVMF_CODE_4M.fd" \
+    -drive "if=pflash,format=raw,file=$vm/vars.fd" -device qemu-xhci \
+    -drive if=none,id=stick,format=raw,readonly=on,file=intent-os-t2.iso \
+    -device usb-storage,drive=stick,bootindex=1

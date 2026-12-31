@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.cloud/linux"
+test -x payload/intent-os/home
+test "$(ls -A payload)" = intent-os
+test "$(ls -A payload/intent-os | LC_ALL=C sort | paste -sd ' ')" = "android-json.jar classes home intent jre windows"
+test "$(find payload/intent-os/windows -type f | wc -l)" = 36
+test -f payload/intent-os/classes/os/intent/Desktop.class
+umask 022
+tree=$(mktemp -d "$PWD/iso.XXXXXXXX")
+trap 'rm -rf -- "$tree"' EXIT
+chmod 755 "$tree"
+extract=()
+for f in boot isolinux EFI preseed README.diskdefines ubuntu casper/{initrd,vmlinuz,filesystem.{manifest,manifest-desktop,size}}; do
+    extract+=(-extract "/$f" "$tree/$f")
+done
+xorriso -osirrox on -indev upstream.iso "${extract[@]}"
+cd "$tree"
+cp ../desktop.sq casper/filesystem.squashfs
+chmod 755 ../payload
+mksquashfs ../payload casper/filesystem.squashfs -all-root -root-mode 755 -no-progress -processors 3 -mem 768M -recovery-path ..
+unsquashfs -lln casper/filesystem.squashfs intent-os/home | grep -E "^drwxr-xr-x +0/0 .* squashfs-root$"
+printf %s "$(( $(cat casper/filesystem.size) + $(du -sb ../payload | cut -f1) + 8192 ))" >casper/filesystem.size
+# Restore the two boot-image hard links. BIOS is patched by xorriso.
+ln -f EFI/efiboot.img isolinux/efiboot.img
+ln -f boot/grub/bios.img isolinux/bios.img
+rm boot/grub/boot.cat
+find . -type f ! -name md5sum.txt ! -name bios.img ! -name boot.cat -print0 | sort -z | xargs -0 md5sum >md5sum.txt
+xorriso -as mkisofs -r -J -V UBUNTU_MBP -o ../candidate.iso \
+    -partition_cyl_align off -partition_offset 0 --mbr-force-bootable -part_like_isohybrid \
+    -apm-block-size 2048 -G --interval:local_fs:0s-15s:zero_mbrpt,zero_gpt,zero_apm:../upstream.iso \
+    -iso_mbr_part_type 0x00 -c boot/grub/boot.cat -b boot/grub/bios.img \
+    -no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info \
+    -eltorito-alt-boot -e EFI/efiboot.img -no-emul-boot -boot-load-size 20480 \
+    -isohybrid-gpt-basdat -isohybrid-apm-hfsplus .
+cd ..
+xorriso -indev candidate.iso -report_el_torito plain -report_system_area plain >layout
+grep -E 'El Torito boot img.*UEFI' layout
+grep -E 'APM partition path.*efiboot.img' layout
+mv candidate.iso intent-os-t2.iso
+sha256sum intent-os-t2.iso | tee intent-os-t2.iso.sha256

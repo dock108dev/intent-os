@@ -1,5 +1,11 @@
 # Intent OS
 
+## Intel Mac USB preview
+
+Start with the [T2 Mac trial and macOS replacement guide](linux/INSTALL.md). The [Linux build and verification guide](linux/README.md) covers the local Home session, offline recordings, browser checks and ISO. The original Android build remains available below.
+
+## Android Home
+
 An optional Android Home activity turns a prompt into typed capabilities. Android owns device operations, notes and native views. A Rust process on the cloud host validates plans and owns the fictional Bank ABC ledger. [Sprint status and acceptance](https://github.com/dock108dev/intent-os/issues/1).
 
 ## Try the cloud prototype

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+app="${INTENT_TEST_APP:-$PWD/.cloud/linux/payload/intent-os}"
+work=$(mktemp -d "$PWD/.cloud/linux/session.XXXXXXXX")
+echo "Disposable evidence in $work"
+cp="$app/classes:$app/android-json.jar:$work"
+java -m jdk.compiler/com.sun.tools.javac.Main -cp "$cp" -d "$work" linux/tests/{Smoke,Restart}.java
+cd "$work"
+"$app/jre/bin/java" -Dawt.useSystemAAFontSettings=on -cp "$cp" os.intent.Smoke "$app" "$@"
+mkdir restart
+cd restart
+for phase in interrupt resume; do
+    "$app/jre/bin/java" -cp "$cp" os.intent.Restart "$app" "$phase"
+done

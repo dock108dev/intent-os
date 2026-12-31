@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Read only the built image. Compare embedded content and run the app from it.
+set -euo pipefail
+cd "$(dirname "$0")/../.cloud/linux"
+sha256sum -c intent-os-t2.iso.sha256
+img=intent-os-t2.iso
+xorriso -indev "$img" -report_el_torito plain -report_system_area plain >layout
+grep -E 'El Torito boot img.*UEFI' layout
+grep -E 'GPT partition path.*efiboot.img' layout
+grep -E 'APM partition path.*efiboot.img' layout
+lba=$(xorriso -indev "$img" -find /casper/filesystem.squashfs -exec report_lba -- |
+    awk -F, '/File data lba/ {print $2+0}')
+test "$lba" -gt 0
+offset=$((2048*lba))
+work=$(mktemp -d "$PWD/verified.XXXXXXXX")
+unsquashfs -o "$offset" -lln "$img" intent-os/home > "$work/modes"
+grep -E '^drwxr-xr-x +0/0 .* squashfs-root$' "$work/modes"
+grep -E '^-rwxr-xr-x +0/0 .* squashfs-root/intent-os/home$' "$work/modes"
+unsquashfs -o "$offset" -no-progress -d "$work/files" "$img" \
+    intent-os etc/xdg/autostart/intent-os.desktop usr/share/applications/intent-os.desktop
+diff --no-dereference -qr payload/intent-os "$work/files/intent-os"
+for d in etc/xdg/autostart usr/share/applications; do
+    cmp ../../linux/intent-os.desktop "$work/files/$d/intent-os.desktop"
+done
+INTENT_TEST_APP="$work/files/intent-os" ../../linux/test

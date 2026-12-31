@@ -85,13 +85,70 @@ fn validate(source: &str, bytes: &[u8]) -> Result<Window, String> {
     Ok(w)
 }
 
-pub fn read(stream: &TcpStream, view: &str, fixture: bool) -> Result<Value, String> {
-    let source = match view {
+fn catalog(view: &str) -> Result<&str, String> {
+    Ok(match view {
         "score" => "yankees",
         "feed" => "social",
         "replay" | "social" | "yankees" => view,
         _ => return Err(FAILED.into()),
+    })
+}
+
+// Only the fixture selector can change the scene. Live development reads
+// share the Android worker and EOF cancellation. USB playback is self-contained.
+pub fn desktop(view: &str, scene: &str, mode: &str) -> Result<Value, String> {
+    let source = catalog(view)?;
+    if !matches!(
+        scene,
+        "standard"
+            | "late"
+            | "partial"
+            | "denied"
+            | "stale"
+            | "timeout"
+            | "slow"
+            | "correction"
+            | "quiet"
+            | "final"
+            | "newgame"
+            | "empty"
+            | "switch"
+    ) {
+        return Err(FAILED.into());
+    }
+    let (send, stop) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = io::stdin().read(&mut [0]);
+        let _ = send.send(());
+    });
+    if mode == "browser" {
+        return worker(source, view, scene, || {
+            stop.recv_timeout(Duration::from_millis(60)).is_err()
+        });
+    }
+    if mode != "recording" {
+        return Err(FAILED.into());
+    }
+    let scene = if scene == "slow" {
+        if stop.recv_timeout(Duration::from_secs(15)).is_ok() {
+            return Err(FAILED.into());
+        }
+        "standard"
+    } else {
+        scene
     };
+    let exe = env::current_exe().map_err(|_| FAILED)?;
+    let file = exe
+        .parent()
+        .ok_or(FAILED)?
+        .join("windows")
+        .join(format!("{source}-{scene}.json"));
+    let bytes = fs::read(file).map_err(|_| FAILED)?;
+    Ok(json!({"view":view,"window":validate(source,&bytes)?}))
+}
+
+pub fn read(stream: &TcpStream, view: &str, fixture: bool) -> Result<Value, String> {
+    let source = catalog(view)?;
     let scenario = if fixture && std::path::Path::new(".cloud/scenario").exists() {
         fs::read_to_string(".cloud/scenario").map_err(|_| FAILED)?
     } else {
@@ -104,6 +161,20 @@ fn fetch(stream: &TcpStream, source: &str, view: &str, scenario: &str) -> Result
     stream
         .set_read_timeout(Some(Duration::from_millis(60)))
         .map_err(|_| FAILED)?;
+    worker(
+        source,
+        view,
+        scenario,
+        || matches!(stream.peek(&mut [0]), Err(e) if matches!(e.kind(),io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted)),
+    )
+}
+
+fn worker(
+    source: &str,
+    view: &str,
+    scenario: &str,
+    connected: impl Fn() -> bool,
+) -> Result<Value, String> {
     let mut child = Command::new("python3")
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
         .args(["-B", "sources/read.py", source, scenario, "--watch"])
@@ -129,8 +200,7 @@ fn fetch(stream: &TcpStream, source: &str, view: &str, scenario: &str) -> Result
                 return Ok(json!({"view":view,"window":validate(source,&bytes)?}));
             }
             Ok(None) if Instant::now() < deadline => {
-                if matches!(stream.peek(&mut [0]), Err(e) if matches!(e.kind(),io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted))
-                {
+                if connected() {
                     continue;
                 }
             }
