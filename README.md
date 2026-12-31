@@ -2,9 +2,11 @@
 
 Intent OS is a Unix operating system for laptops built on Linux. Type a request into Intent Home, then use the keyboard or pointer to review the result. A local Rust broker runs a [small English classifier](controller/model/README.md), validates the entire proposed action sequence and checks the arguments before effects.
 
-[Install in a disconnected VM](linux/VM.md) · [Sprint 5 tracker](https://github.com/dock108dev/intent-os/issues/32) · [Security findings](https://github.com/dock108dev/intent-os/issues/17)
+[Install in a disconnected VM](linux/VM.md) · [Sprint 6 tracker](https://github.com/dock108dev/intent-os/issues/38) · [Security findings](https://github.com/dock108dev/intent-os/issues/17)
 
 Use a fresh disposable x86-64 UEFI VM and invented data only. The eventual hardware target is a 2018 Intel MacBook Pro with 8 GB RAM and a 256 GB SSD. No hardware installation is qualified. [Sprint 5](linux/SPRINT5.md) requires local enrollment. Keep the recovery medium offline. Use **Lock now** or **Ctrl+L** before leaving the console. Five minutes of inactivity also ends the session and seals the encrypted profile.
+
+[Sprint 6 recovery](linux/SPRINT6.md) lets you [preview an encrypted backup](linux/VM.md#back-up-and-compare-a-checkpoint) before importing. Keep the private comparison reference apart from the backup and its key. A match identifies one export. Later activity may exist.
 
 ## Try Home
 
