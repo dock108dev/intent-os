@@ -24,6 +24,19 @@ finish() {
     trap - EXIT
     clear
     close_archive
+    case "$mode" in
+        report|compare)
+            if test "${ready:-}" = yes; then
+                report || outcome='REPORT INCOMPLETE'
+                clear
+            else
+                show 'Recovery required. Preserve disk and backup. Use a fresh enrollment.'
+                sleep 5
+            fi
+            rm -rf "$work"
+            echo "$outcome"
+            exit 0 ;;
+    esac
     rm -rf "$work"
     echo "$outcome"
     show "$outcome" "$reason"
@@ -33,10 +46,6 @@ finish() {
 }
 trap finish EXIT
 mkdir -p "$archive"
-test "$(cat /sys/block/vdb/serial)" = INTENT-ARCHIVE
-test "$(cat /sys/block/vdc/serial)" = INTENT-BACKUP-KEY
-test "$(cat /sys/block/vdb/size)" = 655360
-test "$(cat /sys/block/vdc/size)" = 2048
 reference() {
     test "$(cat /sys/block/vdd/serial)" = INTENT-REFERENCE
     test "$(cat /sys/block/vdd/size)" = 2048
@@ -72,7 +81,98 @@ transfer() {
         fi
     done
 }
+select_backup() {
+    checksum=$(digest /dev/vdb)
+    head -c 1048576 /dev/vdc >"$work/key-medium"
+    test "$(wc -c <"$work/key-medium")" = 1048576
+    test "$checksum" = "$(dd if="$work/key-medium" bs=64 skip=1 count=1)"
+    head -c 64 "$work/key-medium" >"$key"
+    cryptsetup open --readonly --key-file "$key" /dev/vdb archive
+    mount -t ext4 -o ro,noload,nodev,nosuid,noexec /dev/mapper/archive "$archive"
+    reason='Invalid saved activity. No import. Try another verified backup.'
+    /profile "$archive" snapshot >"$work/summary"
+    close_archive
+    comparison=missing
+    if test -b /dev/vdd; then
+        reason='Invalid reference. No import. Check your separate reference medium.'
+        reference
+        head -c 1048576 /dev/vdd >"$work/supplied"
+        head -c 75 "$work/supplied" >"$work/record"
+        test "$(wc -l <"$work/record")" = 1
+        grep -qxE 'Intent-v1 [0-9a-f]{64}' "$work/record"
+        test "$(wc -c <"$work/supplied")" = 1048576
+        /usr/bin/cmp -i 75:0 -n 1048501 "$work/supplied" /dev/zero
+        make_reference
+        comparison=match
+        /usr/bin/cmp -s "$work/reference" "$work/supplied" || { test "$?" = 1; comparison=different; }
+    fi
+}
+recheck_backup() {
+    current=$(digest /dev/vdb)
+    test "$checksum" = "$current"
+    blockdev --flushbufs /dev/vdc
+    /usr/bin/cmp -s "$work/key-medium" /dev/vdc
+    if test "$comparison" = missing; then
+        test ! -b /dev/vdd
+    else
+        blockdev --flushbufs /dev/vdd
+        /usr/bin/cmp -s "$work/supplied" /dev/vdd
+    fi
+}
+
+. /recovery
+# On any failed check the EXIT trap suppresses partial results. Disk facts
+# remain available even if an explicitly requested comparison failed.
+report() {
+    if test "$outcome" != 'REPORT VERIFIED'; then comparison=unavailable; fi
+    {
+        decision
+        echo
+        echo 'ON THIS DISK'
+        cat "$work/disk" || return 1
+        rover="$work/local/$dir/rover"
+        if test -f "$rover"; then
+            awk 'NR>1 {printf "Move %d: %s  ", NR-1, $2} END {print ""}' "$rover" || return 1
+        fi
+    } >"$work/result" || return 1
+    guard report <"$work/result"
+}
 case "$mode" in
+report|compare)
+    echo 'REPORT CHECKING'
+    show 'Checking saved work. No changes to this disk.'
+    outcome='REPORT INCOMPLETE'
+    /profile /home snapshot >"$work/disk"
+    mv "$selected" "$work/local"
+    eligibility=used
+    if test -f /home/.unused; then
+        eligible
+        eligibility=unused
+    fi
+    ready=yes
+    comparison=unavailable
+    if test "$mode" = report; then
+        reason='Disk only. To compare, attach the backup, its key and reference.'
+        outcome='REPORT VERIFIED'
+        exit 0
+    fi
+    reason='Backup media unavailable. Check the archive and key.'
+    ;;
+esac
+test "$(cat /sys/block/vdb/serial)" = INTENT-ARCHIVE
+test "$(cat /sys/block/vdc/serial)" = INTENT-BACKUP-KEY
+test "$(cat /sys/block/vdb/size)" = 655360
+test "$(cat /sys/block/vdc/size)" = 2048
+case "$mode" in
+compare)
+    reason='Backup or key invalid. Check the pair. No import.'
+    select_backup
+    reason='Could not compare saved work. Check the media again.'
+    compare_work "$work/local" "$selected"
+    reason='Selection changed or unreadable. Recheck all media.'
+    recheck_backup
+    outcome='REPORT VERIFIED'
+    ;;
 backup)
     show 'Checking saved activity and blank media...'
     reference
@@ -110,30 +210,7 @@ restore)
     show 'Checking the backup and unused profile. Nothing imported yet.'
     echo 'RESTORE VALIDATING'
     target=$(digest /dev/vda3)
-    checksum=$(digest /dev/vdb)
-    head -c 1048576 /dev/vdc >"$work/key-medium"
-    test "$(wc -c <"$work/key-medium")" = 1048576
-    test "$checksum" = "$(dd if="$work/key-medium" bs=64 skip=1 count=1)"
-    head -c 64 "$work/key-medium" >"$key"
-    cryptsetup open --readonly --key-file "$key" /dev/vdb archive
-    mount -t ext4 -o ro,noload,nodev,nosuid,noexec /dev/mapper/archive "$archive"
-    reason='Invalid saved activity. No import. Try another verified backup.'
-    /profile "$archive" snapshot >"$work/summary"
-    close_archive
-    comparison=missing
-    if test -b /dev/vdd; then
-        reason='Invalid reference. No import. Check your separate reference medium.'
-        reference
-        head -c 1048576 /dev/vdd >"$work/supplied"
-        head -c 75 "$work/supplied" >"$work/record"
-        test "$(wc -l <"$work/record")" = 1
-        grep -qxE 'Intent-v1 [0-9a-f]{64}' "$work/record"
-        test "$(wc -c <"$work/supplied")" = 1048576
-        /usr/bin/cmp -i 75:0 -n 1048501 "$work/supplied" /dev/zero
-        make_reference
-        comparison=match
-        /usr/bin/cmp -s "$work/reference" "$work/supplied" || comparison=different
-    fi
+    select_backup
     reason='Console unavailable. No import.'
     # The deadline includes final revalidation, even on a slow device.
     read -r start rest </proc/uptime
@@ -155,21 +232,13 @@ restore)
     echo 'RESTORE CONFIRMED'
     show 'Rechecking your selection. Keep the VM running.'
     reason='Selection changed or unreadable. No import. Check all media.'
-    current=$(digest /dev/vdb)
-    test "$checksum" = "$current"
-    blockdev --flushbufs /dev/vdc
-    /usr/bin/cmp "$work/key-medium" /dev/vdc
-    if test "$comparison" = missing; then
-        test ! -b /dev/vdd
-    else
-        blockdev --flushbufs /dev/vdd
-        /usr/bin/cmp "$work/supplied" /dev/vdd
-    fi
+    recheck_backup
     umount /home
     current=$(digest /dev/vda3)
     test "$target" = "$current"
     # Keep the authenticated mapping. Recheck after any journal replay.
     mount -t ext4 -o nodev,nosuid,noexec /dev/mapper/profile /home
+    /profile /home >/dev/null
     eligible
     read -r current rest </proc/uptime
     reason='Confirmation expired during verification. No import.'
@@ -192,7 +261,7 @@ restore)
     touch /home/.enrolled
     sync /home/.enrolled /home
     outcome='RESTORE VERIFIED'
-    reason='Detach media. Use report to match the receipt and progress before working.'
+    reason='Detach media. Check saved work with report before continuing.'
     ;;
 *) exit 1 ;;
 esac

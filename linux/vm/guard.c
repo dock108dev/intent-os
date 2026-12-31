@@ -82,6 +82,7 @@ static void inputs(void) {
 
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "restore")) return restore(argv[2]);
+    if (argc == 2 && !strcmp(argv[1], "report")) return report();
     if (argc == 2) return secret(argv[1]);
     check(argc == 1);
     int req[2], reply[2], pair[2];

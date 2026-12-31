@@ -26,6 +26,36 @@ static int gesture(long deadline) {
     return -1;
 }
 
+// Only the offline report supplies this bounded, fixed-label summary.
+// No path from this input loop reaches a decision or opens Home.
+static int report(void) {
+    tty = open("/dev/tty2", O_RDWR | O_NOCTTY | O_CLOEXEC);
+    check(tty >= 0 && active() == 2);
+    inputs();
+    grab(1);
+    check(tcflush(tty, TCIFLUSH) == 0);
+    char body[2048];
+    size_t n = fread(body, 1, sizeof body, stdin);
+    check(n && n < sizeof body && feof(stdin));
+    for (size_t i = 0; i < n; i++)
+        check(body[i] == '\n' || (body[i] >= 32 && body[i] <= 126));
+    clear_screen();
+    check(active() == 2 && dprintf(tty,
+        "\033[1;36mINTENT OS   /   RECOVERY CHECK   /   READ ONLY\033[0m\n\n%.*s\n"
+        "Enter, Esc or L to lock and power off. Idle lock in 5 minutes.\n"
+        "Run report again to recheck. Nothing imported.\n", (int)n, body) > 0);
+    fprintf(stderr, "REPORT READY\n");
+    long deadline = now() + 300000;
+    for (;;) {
+        int key = gesture(deadline);
+        if (key < 0 || key == KEY_ENTER || key == KEY_ESC || key == KEY_L) break;
+        deadline = now() + 300000;
+    }
+    clear_screen();
+    check(tcflush(tty, TCIFLUSH) == 0);
+    return 0;
+}
+
 static int restore(const char *comparison) {
     tty = open("/dev/tty2", O_RDWR | O_NOCTTY | O_CLOEXEC);
     check(tty >= 0 && active() == 2);

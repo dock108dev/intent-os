@@ -3,10 +3,9 @@
 set -eu
 . linux/vm/recovery
 dir=intent/.local/state/intent-os
-temp=$(mktemp -d .cloud/recovery.XXXXXX)
+temp=$(mktemp -d "$PWD"/.cloud/recovery.XXXXXX)
 trap 'rm -rf "$temp"' EXIT
 cd "$temp"
-trap 'cd - >/dev/null; rm -rf "$temp"' EXIT
 for tree in disk pair; do
     mkdir -p "$tree/$dir" "$tree/ledger"
     printf 50000 >"$tree/ledger/balance.json"

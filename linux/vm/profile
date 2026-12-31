@@ -15,6 +15,17 @@ regular() {
     test -s "$1"
     test "$(stat -c %s "$1")" -le "$2"
 }
+if test "$src" = /home; then
+    test -d "$src/intent"
+    test -f "$src/.enrolled" && test ! -L "$src/.enrolled" || exit 1
+    test ! -L "$src/.unused"
+    if test -e "$src/.unused"; then
+        test -f "$src/.unused"
+        test ! -e "$src/intent/.local"
+        regular "$src/ledger/balance.json" 512
+        printf 50000 | /usr/bin/cmp - "$src/ledger/balance.json"
+    fi
+fi
 stage=$(mktemp -d /run/check.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
 chmod 711 "$stage"

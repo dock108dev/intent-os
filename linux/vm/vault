@@ -36,11 +36,23 @@ format() {
         --pbkdf-parallel 1 --pbkdf-force-iterations 4
 }
 open_profile() {
-    cryptsetup open --type luks2 --key-file "$key" "$device" profile
+    cryptsetup open ${readonly:-} --type luks2 --key-file "$key" "$device" profile
 }
 printf '\033[2J\033[H\033[3J' >&3
 show 'Intent OS     /     Offline laptop' ''
-show 'Press F12 or right click for System Review. Only approve there.' ''
+case "${2:-$1}" in
+    report|compare)
+        readonly=--readonly
+        show 'Recovery check only. No Home or import. Exit with Enter, Esc or L.'
+        if test "$2" = compare; then show 'Compare with attached backup.'
+        else show 'Disk only. No backup comparison.'; fi ;;
+    restore) show 'Restore preview. Import needs a separate confirmation.' ;;
+    backup) show 'Backup. Save a new encrypted copy.' ;;
+    enroll) show 'Enroll a new disk.' ;;
+    recover) show 'Replace the local passphrase.' ;;
+    *) show 'Open Home. This ends eligibility for restore.'
+       show 'Press F12 or right click for System Review. Only approve there.' ;;
+esac
 case "$1" in
 enroll)
     test "$(cat /sys/block/vdb/serial)" = INTENT-NEW-KEY
@@ -95,7 +107,7 @@ unlock)
         sleep 4
         exit 1
     fi
-    show 'Locked   /   Enter your local passphrase to open Home.' \
+    show 'Locked   /   Enter your local passphrase for the operation above.' \
          'Forgot it? Power off and use your separate recovery disk.'
     echo LOCKED
     until prompt 'Passphrase (hidden)' && open_profile; do
@@ -106,14 +118,31 @@ unlock)
     done
     rm -f "$key"
     options=nodev,nosuid,noexec
-    if test "$2" = restore; then options=ro,noload,$options; fi
-    if ! mount -t ext4 -o "$options" /dev/mapper/profile /home ||
-       ! test -f /home/.enrolled || ! test -s /home/ledger/balance.json; then
-        show 'Recovery required. Stop. Restore to a new installation.'
+    mount_profile() {
+        case "$2" in
+            report|compare|restore)
+                # A noload view alone can hide committed journal entries.
+                # Replay on a disposable RAM copy, never the destination.
+                dd if=/dev/mapper/profile of=/run/secret/view bs=1M || return 1
+                losetup /dev/loop0 /run/secret/view || return 1
+                mount -t ext4 -o "ro,$options" /dev/loop0 /home || return 1
+                losetup -d /dev/loop0 || return 1
+                rm /run/secret/view ;;
+            *) mount -t ext4 -o "$options" /dev/mapper/profile /home ;;
+        esac
+    }
+    if ! mount_profile "$@" || ! /profile /home >/dev/null 2>&1; then
+        warning='Recovery required. Stop. Keep disk and backup. Use a fresh enrollment.'
         echo 'RECOVERY REQUIRED'
         if grep -q ' /home ' /proc/mounts; then umount /home; fi
         cryptsetup close profile
-        sleep 5
+        if test -n "${readonly:-}"; then
+            echo "$warning" | guard report || :
+            printf '\033[2J\033[H\033[3J' >&3
+        else
+            show "$warning"
+            sleep 5
+        fi
         exit 1
     fi
     show 'Authenticated. Opening the selected operation...'
