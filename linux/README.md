@@ -1,6 +1,6 @@
 # Original T2 Ubuntu live USB
 
-> **For Sprint 4 use the [VM installation and recovery guide](VM.md) and [qualification report](SPRINT4.md).** The steps below concern a separate, older USB prototype. No physical installation has been validated or authorized. Never write the VM ISO to hardware.
+> **For Sprint 5 use the [VM installation and recovery guide](VM.md) and [qualification report](SPRINT5.md).** The steps below concern a separate, older USB prototype. No physical installation has been validated or authorized. Never write the VM ISO to hardware.
 
 [Mac trial, replacement installation and recovery](INSTALL.md) · [Paired tasks](../docs/comparison.md) · [Source decisions](../docs/sources.md)
 
