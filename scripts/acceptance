@@ -62,7 +62,10 @@ def tap(nodes, name):
     if node.get("enabled") != "true" or node.get("clickable") != "true":
         raise RuntimeError(f"{name} is not actionable")
     x0, y0, x1, y1 = map(int, re.findall(r"-?\d+", node.get("bounds")))
-    adb("shell", "input", "tap", str((x0 + x1) // 2), str((y0 + y1) // 2))
+    xy = [str((x0 + x1) // 2), str((y0 + y1) // 2)]
+    adb("emu", "event", "mouse", *xy, "0", "1")
+    time.sleep(0.10)
+    adb("emu", "event", "mouse", *xy, "0", "0")
 
 
 def submit(nodes, example):
