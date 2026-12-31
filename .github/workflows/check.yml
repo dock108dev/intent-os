@@ -31,6 +31,9 @@ jobs:
           cmp .cloud/retrained.json controller/model/words.json
           python3 -B linux/tests/vm-broker.py .cloud/linux/vm-target/release/intent
           cc -static -Os -Wall -Wextra -Werror -o .cloud/confine linux/vm/confine.c
+          cc -static -Os -Wall -Wextra -Werror -o .cloud/guard linux/vm/guard.c
+          cc -static -Os -Wall -Wextra -Werror -o .cloud/probe linux/tests/probe.c
+          for file in linux/vm/{session,vault,archive,display,start-home,init} linux/tests/driver; do sh -n "$file"; done
           .cloud/confine "$(command -v python3)" linux/tests/confinement.py
       - name: Check native Home, history, cancellation and recovery
         run: |

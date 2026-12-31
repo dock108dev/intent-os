@@ -89,6 +89,18 @@ with tempfile.TemporaryDirectory(dir=vm) as work:
         if query("stat " + path) is not None:
             raise SystemExit("Unexpected state in OS partition")
     manifest = read("/etc/intent.sha256").decode().splitlines()
+    entries = set()
+    for row in manifest:
+        expected, name = row.split("  ", 1)
+        if (not re.fullmatch(r"intent-os/[A-Za-z0-9_./$+-]+", name)
+                or ".." in Path(name).parts or name in entries):
+            raise SystemExit("Malformed installed manifest")
+        entries.add(name)
+        if hashlib.sha256(read("/" + name)).hexdigest() != expected:
+            raise SystemExit("Manifest digest mismatch for " + name)
+    if not {"intent-os/intent", "intent-os/home", "intent-os/classes/os/intent/Desktop.class",
+            "intent-os/words.json", "intent-os/jre/bin/java"} <= entries:
+        raise SystemExit("Incomplete installed manifest")
     jar = "intent-os/json.jar"
     if not any(row.endswith("  " + jar) for row in manifest):
         raise SystemExit("JSON dependency missing")

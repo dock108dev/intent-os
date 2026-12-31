@@ -145,6 +145,20 @@ public final class Walkthrough extends Smoke {
             } catch (java.io.IOException failure) {
                 require(failure.getMessage().contains("No space left"), "wrong failure");
             }
+            // A failed large allocation can leave enough blocks for a tiny commit.
+            // Flush deferred allocation and exhaust even single-block writes.
+            try (var tail = new java.io.FileOutputStream(fill.toFile(), true)) {
+                tail.getFD().sync();
+                byte[] block = new byte[4096];
+                for (int i = 0; i < 4096; i++) {
+                    tail.write(block);
+                    tail.getFD().sync();
+                }
+                throw new AssertionError("small allocations still possible");
+            } catch (java.io.IOException failure) {
+                require(failure.getMessage().contains("No space left"), "wrong small write failure");
+            }
+            System.out.println("Remaining usable bytes "+Files.getFileStore(fill).getUsableSpace());
             request(0,"late","Could not read or save local state");
             unchanged(before);
             request(18,"standard","$400");

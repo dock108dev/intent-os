@@ -42,6 +42,16 @@ def run(action, *args):
         for line in proc.stdout:
             print(line, end="", flush=True)
             report.append(line)
+            if "DEMO FAILED" in line:
+                # Stop this disposable regression VM on a failed assertion.
+                # Never authenticate an unexpected new session after a failed check.
+                with socket.socket(socket.AF_UNIX) as console:
+                    console.settimeout(4)
+                    monitor = max(vm.glob(action + "-*/monitor"), key=lambda p: p.stat().st_mtime_ns)
+                    console.connect(str(monitor))
+                    console.recv(4096)
+                    console.sendall(b"quit\n")
+                continue
             if line.rstrip().endswith((" ENROLL", " LOCKED")):
                 time.sleep(.6)
                 monitor = max(vm.glob(action + "-*/monitor"), key=lambda p: p.stat().st_mtime_ns)
