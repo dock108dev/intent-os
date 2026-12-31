@@ -220,6 +220,10 @@ mod tests {
         b.decide(&id, false).unwrap();
         assert!(b.decide(&id, true).is_err());
         assert_eq!(b.balance, 50000);
+        let stale = ask(&mut b);
+        b.pending.as_mut().unwrap().created -= Duration::from_secs(121);
+        assert!(b.decide(&stale, true).is_err());
+        assert_eq!(b.balance, 50000);
         let old = ask(&mut b);
         let id = ask(&mut b);
         assert!(b.decide(&old, true).is_err());
