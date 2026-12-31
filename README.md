@@ -1,6 +1,12 @@
 # Intent OS
 
-## Linux Home · Sprint 2.5
+## Linux Home · Sprint 3 in progress
+
+[Owner decision and evidence](https://github.com/dock108dev/intent-os/issues/4) · [Local evaluation and security boundaries](linux/SPRINT3.md)
+
+The current VM is still **fixture-only**. The classifier comparison runs on the build host. Neither the ordinary image nor the separate regression image qualifies for offline natural-language acceptance.
+
+### Installed baseline
 
 Linux is the primary target. [Build and install the VM](linux/VM.md) to try the native Home composer, local Rust broker and synthetic stories on a disposable x86-64 UEFI disk. [Results and limits](linux/RESULTS.md) · [Sprint tracker](https://github.com/dock108dev/intent-os/issues/14)
 

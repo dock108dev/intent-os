@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Read back a stopped, disposable VM disk without mounting it or printing user data."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("name")
+parser.add_argument("--regression", action="store_true", help="expect the instrumented package")
+args = parser.parse_args()
+if not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", args.name):
+    parser.error("expected a simple VM name")
+os.umask(0o077)
+os.chdir(Path(__file__).resolve().parents[2] / ".cloud/linux")
+vm = Path("vm-" + args.name)
+disk = vm / "disk.raw"
+if (vm.is_symlink() or disk.is_symlink() or not disk.is_file() or
+        disk.stat().st_nlink != 1 or disk.stat().st_size != 1024**3):
+    parser.error("expected a private 1 GiB file")
+logs = sorted(vm.glob("*/serial.log"), key=lambda f: f.stat().st_mtime_ns)
+if not logs or "POWER OFF" not in logs[-1].read_text():
+    parser.error("shut down through Home before inspection")
+
+with tempfile.TemporaryDirectory(dir=vm) as work:
+    root = Path(work) / "copy.ext4"
+    subprocess.run(["dd", f"if={disk}", f"of={root}", "bs=1M", "skip=65", "count=957",
+                    "conv=sparse", "status=none"], check=True)
+
+    def query(command):
+        result = subprocess.run(["debugfs", "-R", command, root], capture_output=True, check=True)
+        errors = result.stderr.splitlines()[1:]
+        if errors:
+            if len(errors) == 1 and b"File not found by ext2_lookup" in errors[0]:
+                return None
+            raise SystemExit(f"Could not inspect {command}")
+        return result.stdout
+
+    def read(path):
+        data = query("cat " + path)
+        if data is None:
+            raise SystemExit(f"Missing {path}")
+        return data
+
+    print("ISO", (vm / "iso.sha256").read_text().split()[0])
+    print("Installed", read("/etc/intent-version").decode().strip())
+    for path in ["/intent-os/intent", "/intent-os/classes/os/intent/Desktop.class",
+                 "/usr/bin/confine", "/intent-os/home", "/session", "/start-home"]:
+        data = read(path)
+        print(hashlib.sha256(data).hexdigest(), path)
+        if not args.regression and any(x in data for x in [b"INTENT_DEMO", b"Walkthrough"]):
+            raise SystemExit("Unexpected demo launcher")
+    for path in ["/verify", "/supervise"]:
+        if (query("stat " + path) is not None) != args.regression:
+            raise SystemExit(f"Unexpected profile at {path}")
+    broker = read("/intent-os/intent")
+    if any(x in broker for x in [b"CODEX_HOME", b".cloud/key", b"127.0.0.1:38761", b"sources/read.py"]):
+        raise SystemExit("Development adapter marker in installed broker")
+    if b"Fixture mode supports" in broker:
+        print("FIXTURE PLANNER PRESENT. Ineligible for offline inference acceptance.")
+    for path in ["/.cloud", "/intent-os/.cloud", "/usr/bin/python3", "/usr/bin/chromium",
+                 "/usr/lib/xorg/Xorg.wrap", "/home/intent/.ssh"]:
+        if query("stat " + path) is not None:
+            raise SystemExit(f"Unexpected {path}")
+    for path in ["/home/intent", "/home/intent/.local/state/intent-os"]:
+        info = query("stat " + path) or b""
+        if not (re.search(rb"Mode:\s+0700", info) and re.search(rb"User:\s+1000\s", info)):
+            raise SystemExit(f"Check owner or permissions at {path}")
+    state = "/home/intent/.local/state/intent-os/"
+    for name in ["balance.json", "notes", "dashboard.txt", "reviews", "rover"]:
+        data = query("cat " + state + name)
+        if data is None:
+            print(name, "absent")
+            continue
+        if name == "balance.json":
+            print("Fictional cents", int(data))
+        else:
+            print(name, len(data), "bytes")
+    marker = b"SYNTHETIC-TRACE-4782"
+    if any(marker in log.read_bytes() for log in logs):
+        raise SystemExit("Marker in serial output")
+    if marker in read("/var/log/Xorg.0.log"):
+        raise SystemExit("Marker in X log")
+    # The regression class itself may contain the constant. Distinguish
+    # unallocated remnants from allocated code or backup copies.
+    matches = subprocess.run(["grep", "-aboF", marker.decode(), root],
+                             env={**os.environ, "LC_ALL": "C"}, capture_output=True)
+    if matches.returncode not in (0, 1):
+        raise SystemExit("Could not scan stopped partition")
+    blocks = {int(line.split(b":")[0]) // 4096 for line in matches.stdout.splitlines()}
+    free = sum(b"not in use" in query(f"testb {block}") for block in blocks)
+    print("Raw marker blocks", len(blocks), "including unallocated blocks", free)
