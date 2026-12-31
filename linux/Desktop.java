@@ -461,7 +461,11 @@ public final class Desktop {
                 SwingUtilities.invokeLater(()->{
                     if(id!=generation) return;
                     ready();
-                    safe(()->render(reply,token));
+                    safe(()->{
+                        render(reply,token);
+                        if(vm && reply.has("approval"))
+                            present(reply.getJSONObject("approval").getString("id"),id);
+                    });
                     if(vm) {
                         page.paintImmediately(page.getVisibleRect());
                         Toolkit.getDefaultToolkit().sync();
@@ -474,6 +478,24 @@ public final class Desktop {
                     ready();
                     start("No response");
                     text("Reopen Home and check the saved state.");
+                    done();
+                });
+            }
+        });
+    }
+    // Only the event thread can accept a still-current plan. Serialize the
+    // acknowledgement with other pipe traffic. F12 alone can authorize it.
+    void present(String request,long id) {
+        jobs.submit(()->{
+            try {
+                requests.write(new JSONObject().put("op","presented").put("id",request)+"\n");
+                requests.flush();
+                if(!ReviewStore.parse(results.readLine()).optBoolean("presented")) throw new IOException();
+            } catch(Exception e) {
+                SwingUtilities.invokeLater(()->{
+                    if(id!=generation) return;
+                    start("Request unavailable");
+                    text("Check F12 for the last receipt before trying again.");
                     done();
                 });
             }

@@ -72,9 +72,20 @@ struct Plan {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Request {
-    Plan { prompt: String },
-    Decide { id: String, approve: bool },
-    Lookup { id: String },
+    Plan {
+        prompt: String,
+    },
+    Decide {
+        id: String,
+        approve: bool,
+    },
+    Lookup {
+        id: String,
+    },
+    #[cfg(feature = "vm")]
+    Presented {
+        id: String,
+    },
 }
 
 #[cfg(any(not(feature = "vm"), test))]
@@ -190,6 +201,8 @@ struct Pending {
     id: String,
     cents: u32,
     deadline: Duration,
+    #[cfg(feature = "vm")]
+    presented: bool,
 }
 
 pub struct Broker {
@@ -296,6 +309,8 @@ impl Broker {
                     id: id.clone(),
                     cents: *cents,
                     deadline: boot_time() + Duration::from_secs(120),
+                    #[cfg(feature = "vm")]
+                    presented: false,
                 });
                 return Ok(json!({"approval":{"id":id,"balance":self.balance,"cents":cents}}));
             }

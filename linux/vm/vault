@@ -102,6 +102,7 @@ recover)
     echo 'RECOVERY COMPLETE'
     ;;
 unlock)
+    echo PROFILE CHECK
     if ! cryptsetup isLuks --type luks2 "$device"; then
         show 'No readable profile. Enroll only on a fresh disk or restore a backup.'
         sleep 4
@@ -117,6 +118,7 @@ unlock)
         sleep 2
     done
     rm -f "$key"
+    echo PROFILE OPEN
     options=nodev,nosuid,noexec
     mount_profile() {
         case "$2" in
@@ -125,7 +127,9 @@ unlock)
                 # Replay on a disposable RAM copy, never the destination.
                 dd if=/dev/mapper/profile of=/run/secret/view bs=1M || return 1
                 losetup /dev/loop0 /run/secret/view || return 1
+                echo REPLAY START
                 mount -t ext4 -o "ro,$options" /dev/loop0 /home || return 1
+                echo REPLAY COMPLETE
                 losetup -d /dev/loop0 || return 1
                 rm /run/secret/view ;;
             *) mount -t ext4 -o "$options" /dev/mapper/profile /home ;;

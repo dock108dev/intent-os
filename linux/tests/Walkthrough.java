@@ -4,6 +4,7 @@ import java.awt.*;
 import java.awt.event.KeyEvent;
 import java.nio.file.*;
 import javax.swing.*;
+import java.util.concurrent.TimeUnit;
 
 /** Opt-in, in-guest UI check on a new synthetic profile. No socket or remote driver. */
 public final class Walkthrough extends Smoke {
@@ -113,6 +114,11 @@ public final class Walkthrough extends Smoke {
         request(15,"standard","Saved locally");
         request(17,"standard","SSD cleanup"); click("Pin snapshot"); click("Pinned dashboard");
         expect("SSD cleanup"); capture("pin");
+        // Stop before the event thread can render a queued withdrawal.
+        ui(()->{d.ask(18);d.send.doClick(0);});
+        d.jobs.submit(()->{}).get(5,TimeUnit.SECONDS);
+        expect("What’s on your mind?");
+        System.out.println("PASS Stop discarded late Home reply");
         request(18,"standard","$500"); click("Cancel"); waitReply(); expect("Cancelled");
         request(19,"standard","$500");
         request(18,"standard","$500");
@@ -122,6 +128,8 @@ public final class Walkthrough extends Smoke {
             require(!page.contains("Approve withdrawal"),"Home approve control");
             id[0]=page.split("Request ")[1].substring(0,32);
         });
+        // Wait for the single pipe worker before this direct injection test.
+        d.jobs.submit(()->{}).get(5,TimeUnit.SECONDS);
         String forged=new org.json.JSONObject().put("op","decide").put("approve",true)
                 .put("id",id[0]).toString();
         d.requests.write(forged+"\n"); d.requests.flush();
@@ -185,8 +193,32 @@ public final class Walkthrough extends Smoke {
         request(0,"late","Verified · Nothing new");
         System.out.println("PASS low storage, unchanged progress, debit refused and retry");
     }
+    static final String selectionMarker=String.join("-", "SYNTHETIC", "TRACE", "4782");
+    static final String clipboardMarker="synthetic clipboard control 8841";
+
+    static boolean contains(java.awt.datatransfer.Clipboard source,String marker) throws Exception {
+        var value=source.getContents(null);
+        var format=java.awt.datatransfer.DataFlavor.stringFlavor;
+        return value!=null && value.isDataFlavorSupported(format) && marker.equals(value.getTransferData(format));
+    }
+    static void sampleDisplay(String phase) throws Exception {
+        // Use another X client. Log only comparisons, never clipboard contents.
+        Process peer=new ProcessBuilder("/intent-os/jre/bin/java","-Xmx48m","-XX:TieredStopAtLevel=1",
+                "-cp",System.getProperty("java.class.path"),Walkthrough.class.getName(),"sample",phase)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        require(peer.waitFor(30,TimeUnit.SECONDS) && peer.exitValue()==0,"display peer");
+    }
+    static void markers() throws Exception {
+        ui(()->{
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
+                    new java.awt.datatransfer.StringSelection(clipboardMarker),null);
+            d.input.setText(selectionMarker);
+            d.input.selectAll();
+            d.input.copy();
+        });
+    }
     static void privacy() throws Exception {
-        String marker=String.join("-", "SYNTHETIC", "TRACE", "4782");
+        String marker=selectionMarker;
         var clipboard=Toolkit.getDefaultToolkit().getSystemClipboard();
         var primary=Toolkit.getDefaultToolkit().getSystemSelection();
         var format=java.awt.datatransfer.DataFlavor.stringFlavor;
@@ -220,12 +252,25 @@ public final class Walkthrough extends Smoke {
     }
     static void play() throws Exception {
         require("intent".equals(System.getProperty("user.name")),"unexpected user");
-        String phase = Files.exists(stage) ? Files.readString(stage) : "first";
+        String phase = Files.exists(stage) ? Files.readString(stage) : "lock";
         expect("What’s on your mind?");
+        sampleDisplay(phase+"-entry");
         require(d.frame.isShowing() && d.input.isEnabled(),"Home unavailable");
         System.out.println("COMPOSER "+phase);
+        if (phase.equals("lock")) {
+            markers();
+            sampleDisplay("before-lock");
+            Files.writeString(stage,"first");
+            System.out.println("TEST DISPLAY LOCK");
+            Thread.sleep(30000);
+            throw new AssertionError("manual lock did not end session");
+        }
         if (phase.equals("first")) {
             for (String f : files) require(!Files.exists(Path.of(f)), "expected fresh profile");
+            markers();
+            sampleDisplay("before-cancel");
+            ui(()->{d.ask(18);d.send.doClick(0);});
+            sampleDisplay("after-cancel");
             sample("idle-start"); Thread.sleep(3000); sample("idle-end");
             capture("home"); sample("active-start");
             personal(); stories(); replay(); rover();
@@ -235,6 +280,8 @@ public final class Walkthrough extends Smoke {
             Files.writeString(Path.of("rover.pending"),"incomplete");
             require(!Files.isReadable(Path.of("/home/ledger/balance.json")), "direct ledger access");
             Files.writeString(stage,"restart");
+            markers();
+            sampleDisplay("before-crash");
             System.out.println("INTERRUPT with pending files");
             Runtime.getRuntime().halt(75);
         }
@@ -267,6 +314,13 @@ public final class Walkthrough extends Smoke {
         nav("System"); expect("Installed Linux session"); click("Shut down");
     }
     public static void main(String[] args) throws Exception {
+        if(args.length==2 && args[0].equals("sample")) {
+            var kit=Toolkit.getDefaultToolkit();
+            boolean primary=contains(kit.getSystemSelection(),selectionMarker);
+            boolean clipboard=contains(kit.getSystemClipboard(),clipboardMarker);
+            System.err.println("DISPLAY PEER "+args[1]+" primary="+primary+" clipboard="+clipboard);
+            System.exit(0);
+        }
         Desktop.run(args, desktop -> {
             d=desktop;
             new Thread(() -> {

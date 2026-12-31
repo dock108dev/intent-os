@@ -31,13 +31,26 @@ impl Broker {
         text
     }
 
+    // A stopped Home job can discard a late plan. Only expose a proposal
+    // after the current job accepts it. This cannot grant consent, change
+    // its amount or restart its clock. Home itself remains untrusted.
+    pub fn presented(&mut self, id: &str) -> Result<serde_json::Value, String> {
+        let p = self
+            .pending
+            .as_mut()
+            .filter(|p| p.id == id && !p.presented && boot_time() < p.deadline)
+            .ok_or("Request unavailable.")?;
+        p.presented = true;
+        Ok(serde_json::json!({"presented":true}))
+    }
+
     // Each view offers at most one immutable request. A refusal never
     // substitutes another proposal, even when Home races a replacement.
     pub fn console(&mut self, command: &str, shown: &mut Option<String>) -> String {
         let mut status = String::new();
         let prior = shown.take();
         if command == "view" {
-            if let Some(p) = &self.pending {
+            if let Some(p) = self.pending.as_ref().filter(|p| p.presented) {
                 let left = p.deadline.saturating_sub(boot_time());
                 if left.is_zero() {
                     self.invalidate();

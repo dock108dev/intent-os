@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(dir=vm) as work:
         print(hashlib.sha256(data).hexdigest(), path)
         if not args.regression and any(x in data for x in [b"INTENT_DEMO", b"Walkthrough"]):
             raise SystemExit("Unexpected demo launcher")
-    for path in ["/verify", "/supervise", "/usr/bin/strace", "/usr/bin/probe"]:
+    for path in ["/socket-edges", "/verify", "/supervise", "/usr/bin/strace", "/usr/bin/probe"]:
         if (query("stat " + path) is not None) != args.regression:
             raise SystemExit(f"Unexpected profile at {path}")
     broker = read("/intent-os/intent")

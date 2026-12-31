@@ -120,15 +120,21 @@ int main(int argc, char **argv) {
         if (screen == HOME) check(active() == 1);
         if (screen != HOME) {
             check(active() == 3);
-            if (!ready && released()) {
+            if (screen != WAITING && !ready && released()) {
                 struct timespec t;
                 check(clock_gettime(CLOCK_MONOTONIC, &t) == 0);
                 fresh = t.tv_sec * 1000 + t.tv_nsec / 1000000;
                 ready = 1;
             }
         }
-        int n = poll(devices,count,50);
-        check(n >= 0 || errno == EINTR);
+        int waiting = screen == WAITING;
+        if (waiting) {
+            check(now() < reply_by);
+            devices[count] = (struct pollfd){channel, POLLIN, 0};
+        }
+        int n = poll(devices,count + waiting,50);
+        if (n < 0 && errno == EINTR) continue;
+        check(n >= 0);
         if (now() >= deadline) break;
         for (int i = 0; i < count; i++) {
             check(!(devices[i].revents & ~POLLIN));
@@ -143,8 +149,13 @@ int main(int argc, char **argv) {
                     deadline = now() + 300000;
             }
         }
+        if (waiting && devices[count].revents) {
+            check(devices[count].revents == POLLIN);
+            receive_review();
+        }
     }
 seal:
+    clear_screen();
     if (now() >= deadline) fprintf(stderr,"IDLE LOCK 300s\n");
     int fd = open("/sys/fs/cgroup/customers/cgroup.kill",O_WRONLY);
     check(fd >= 0 && write(fd,"1",1) == 1);

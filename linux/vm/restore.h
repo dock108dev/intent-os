@@ -31,6 +31,7 @@ static int gesture(long deadline) {
 static int report(void) {
     tty = open("/dev/tty2", O_RDWR | O_NOCTTY | O_CLOEXEC);
     check(tty >= 0 && active() == 2);
+    private_vt(1);
     inputs();
     grab(1);
     check(tcflush(tty, TCIFLUSH) == 0);
@@ -53,12 +54,14 @@ static int report(void) {
     }
     clear_screen();
     check(tcflush(tty, TCIFLUSH) == 0);
+    private_vt(0);
     return 0;
 }
 
 static int restore(const char *comparison) {
     tty = open("/dev/tty2", O_RDWR | O_NOCTTY | O_CLOEXEC);
     check(tty >= 0 && active() == 2);
+    private_vt(1);
     inputs();
     grab(1);
     check(tcflush(tty, TCIFLUSH) == 0);
@@ -84,5 +87,6 @@ static int restore(const char *comparison) {
     }
     clear_screen();
     check(active() == 2 && tcflush(tty, TCIFLUSH) == 0);
+    private_vt(0);
     return confirmed && now() < deadline ? 0 : 2;
 }

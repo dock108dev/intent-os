@@ -19,6 +19,8 @@ fn dispatch(
     let request: Request = serde_json::from_slice(data).map_err(|_| "Invalid request.")?;
     match request {
         Request::Lookup { id } => broker.lookup(&id),
+        #[cfg(feature = "vm")]
+        Request::Presented { id } => broker.presented(&id),
         Request::Plan { prompt } => {
             broker.invalidate();
             if prompt.trim().is_empty() || prompt.len() > 2048 {

@@ -75,9 +75,7 @@ peer 1000 '
     echo "PASS same UID X access, no system VT or raw input"
     echo "PASS Home UID excluded from ledger and raw devices"
 '
-for uid in 1000 1002; do
-    /usr/bin/setpriv --reuid="$uid" --regid="$uid" --clear-groups --no-new-privs /bin/confine /bin/probe
-done
+/socket-edges display
 # Restrict tracing to family/type/protocol. Never trace buffers, exec or key entry.
 strace --seccomp-bpf -f -qq -e trace=socket -o /run/families /supervise
 grep 'socket(' /run/families || :
