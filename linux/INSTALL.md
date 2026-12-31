@@ -1,6 +1,6 @@
 # Intent OS for the 2018 Intel MacBook Pro
 
-**USB trial first. Linux as the only installed OS after the checks below.** This is a development image built on community T2 Ubuntu 24.04 with kernel 7.3.4-2-t2-noble and GNOME. Home opens after sign-in. Close it to reach the ordinary desktop or installer. No automatic disk erasure or partitioning was added.
+**USB trial first. Linux as the only installed OS after the checks below.** This is a development image built on community T2 Ubuntu 24.04 with kernel 7.3.4-2-t2-noble and GNOME. Home is configured to open after sign-in. In the software VM, GNOME timed out and a direct graphical session worked. Keep this build at the USB trial stage until the normal desktop works on your Mac. Close it to reach the ordinary desktop or installer. No automatic disk erasure or partitioning was added.
 
 ## Before writing the USB
 
@@ -12,13 +12,31 @@
 
 ## Boot and test without installing
 
-Shut down. Disconnect backups and other disks. Connect the USB, turn on while holding Option (⌥), choose the external **EFI Boot**, then **Try or Install Ubuntu**. Choose **Try Ubuntu** if prompted. Leave the installer closed. In Activities search for **Intent Home** if it doesn't open automatically. The standard Ubuntu boot and installer labels are intentional.
+Shut down. Disconnect backups and other disks. Connect the USB, turn on while holding Option (⌥), and choose the external **EFI Boot**.
+
+**For a first trial with the internal drive hidden, choose Ubuntu (NVMe blacklisted).** This upstream menu entry asks Linux to skip the NVMe driver. You can test Home, the display and input this way. Use your saved firmware or wired networking if needed. Verify the internal disk is absent in the live session.
+
+For the SSD visibility check and subsequent manual installation, reboot the USB and choose **Try or Install Ubuntu**. In this mode the upstream `get-apple-firmware.service` attempts to mount macOS volumes temporarily to copy wireless firmware. It does not repartition the disk. If you want to skip that step, highlight the entry, press **e**, append `systemd.mask=get-apple-firmware.service` to the Linux kernel line before `---`, then boot with Ctrl-X. This change lasts one boot. These are hardware trial instructions. The actual Mac has not been tested.
+
+Choose **Try Ubuntu** if prompted. Leave the installer closed. In Activities search for **Intent Home** if it doesn't open automatically. The standard Ubuntu boot and installer labels are intentional.
 
 If the display stays black, try the other USB EFI entry or Safe Graphics. [T2 Ubuntu documents a GRUB issue](https://wiki.t2linux.org/distributions/ubuntu/installation/) on some Macs. Stop and investigate the documented rEFInd path while macOS still works. The NVMe-blacklisted option hides the SSD and cannot validate installation. **Do not erase macOS to fix a failed boot.**
 
+### If GNOME fails after Linux starts
+
+In the disposable QEMU guest, the first GNOME Shell start timed out and displayed “Oh no! Something has gone wrong.” The live system was still responsive. To test Home without relying on GNOME, press Ctrl-Alt-F3 (an external keyboard may help), log in to the live console as `ubuntu`, and run the following on **tty3**. It uses a separate temporary profile.
+
+```bash
+XDG_STATE_HOME=/tmp/demo startx /intent-os/home -- :2 vt3
+```
+
+This bypasses the window manager. The desktop installer is unavailable in this test session. Shut down the live system when done. A successful direct session by itself is **insufficient to proceed with installation**. If the normal desktop fails on your Mac, keep macOS and stop after the USB evaluation.
+
+### Hardware checklist
+
 Check these items twice, including after a cold USB boot.
 
-- Open Terminal. Use `uname -r`, `cat /sys/class/dmi/id/product_name` and `lsblk -o NAME,MODEL,SIZE,TRAN,TYPE,FSTYPE,MOUNTPOINTS`. Expect a T2 kernel, the correct model, a USB device and the internal Apple SSD. Keep the SSD unmounted. Stop if identification is uncertain.
+- Open Terminal. Use `uname -r`, `cat /sys/class/dmi/id/product_name` and `lsblk -o NAME,MODEL,SIZE,TRAN,TYPE,FSTYPE,MOUNTPOINTS`. Expect a T2 kernel, the correct model, a USB device and the internal Apple SSD. Leave the SSD unmounted in the desktop. Stop if identification is uncertain.
 - Type in Home with the built-in keyboard. Test the trackpad, Escape, Touch Bar, display, brightness, USB ports, battery and charging. Test Wi-Fi using the saved firmware if needed, Bluetooth, camera, low-volume audio, lid sleep/wake, restart and shutdown. The [T2 support matrix](https://wiki.t2linux.org/state/) lists limitations including suspend, Bluetooth, palm rejection and Force Touch. Assume no Touch ID.
 - Try the stories below. Closing and reopening Home in one live session should preserve progress. A live reboot discards it. Keep personal data and accounts off this prototype.
 - Reboot into macOS once with the USB disconnected. Confirm the backup, firmware archive and Internet Recovery still work. Stop here if any essential check failed.
@@ -30,7 +48,7 @@ Check these items twice, including after a cold USB boot.
 1. On the internal Apple SSD, identify the existing EFI System Partition and the macOS APFS container. Keep EFI intact, mounted at `/boot/efi` without formatting. Keep unrelated firmware partitions intact. If the layout differs, the disk is missing, or the installer cannot reuse EFI, cancel.
 2. Only when ready to lose macOS and its data, remove the confirmed macOS APFS partition in the installer's pending layout. Create a single ext4 root filesystem mounted at `/` in the released space. This simple layout is unencrypted. If disk encryption is required, stop before committing changes.
 3. Target the internal drive for the bootloader. Review every pending change. Cancel if EFI will be formatted or anything will be written to another disk. Only the owner should confirm writing the changes. Keep the USB until installation finishes.
-4. Shut down, remove the USB and start the Mac. If necessary hold Option and choose the internal EFI Boot. Verify the T2 kernel, networking and Home again. If Home is missing, check `/intent-os/home`. If Wi-Fi is missing, follow the firmware guide's Linux instructions for the saved archive. With wired internet, T2 Ubuntu also provides `get-apple-firmware get_from_online`. Apply security updates while retaining a known-good T2 kernel.
+4. Shut down, remove the USB and start the Mac. If necessary hold Option and choose the internal EFI Boot. Verify the T2 kernel, networking and Home again. If Home is missing, check `/intent-os/home`. If Wi-Fi is missing, follow the firmware guide's Linux instructions for the saved archive. With wired internet, T2 Ubuntu also provides `get-apple-firmware get_from_online`. Review that helper and its external downloads before use. Apply security updates while retaining a known-good T2 kernel.
 5. Restart again and confirm rover and review history persist. If startup fails, boot the external USB for diagnosis. Internet Recovery or a macOS installer and your verified backup are the fallback. Reinstalling macOS can erase Linux.
 
 ## Five-minute Home walkthrough
