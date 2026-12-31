@@ -128,6 +128,7 @@ public final class Desktop {
         nav(rail,"Examples",this::examples);
         nav(rail,"System",this::system);
         if (vm) {
+            rail.add(label("F12  /  System review",14,mint,true));
             rail.add(button("Lock now",mint,ink,()->endSession(75)));
             frame.getRootPane().registerKeyboardAction(e -> endSession(75), KeyStroke.getKeyStroke("ctrl L"),
                     JComponent.WHEN_IN_FOCUSED_WINDOW);
@@ -333,7 +334,7 @@ public final class Desktop {
             action("Restart Home",()->endSession(75));
             action("Clear saved activity…",()->{
                 start("Clear saved activity?");
-                text("Delete notes, the pinned dashboard, reviews and the rover game from Home. Your fictional balance stays unchanged.");
+                text("Delete notes, the pinned dashboard, reviews and the rover game from Home. Your fictional balance and last receipt stay unchanged.");
                 text("This cannot erase disk remnants, screenshots or backup copies.");
                 action("Cancel",this::system);
                 action("Delete saved activity",this::clearActivity);
@@ -479,12 +480,7 @@ public final class Desktop {
         });
     }
     static void save(Path file,String value) throws IOException {
-        Path tmp=Path.of(file+".pending");
-        Files.deleteIfExists(tmp);
-        Files.writeString(tmp,value,StandardOpenOption.CREATE_NEW,StandardOpenOption.SYNC);
-        Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE);
-        try(var dir=FileChannel.open(Path.of("."),StandardOpenOption.READ)) {dir.force(true);}
-        if(!Files.readString(file).equals(value)) throw new IOException();
+        SavedFile.save(file,value);
     }
     static String money(int cents) {
         return String.format(Locale.ROOT,"$%d.%02d",cents/100,cents%100);
@@ -527,6 +523,16 @@ public final class Desktop {
             if(r.has("approval")) {
                 JSONObject a=r.getJSONObject("approval");
                 text("Balance "+money(a.getInt("balance"))+". Withdraw "+money(a.getInt("cents"))+" in fictional funds?");
+                if(vm) {
+                    text("Request "+a.getString("id")+" · Valid for up to two minutes.");
+                    text("Press F12 or right click to review outside Home. Compare the ID and amounts. "
+                         +"After returning, check the receipt there before making another request.");
+                    action("Cancel",()->dispatch(new JSONObject().put("op","decide")
+                        .put("id",a.getString("id")).put("approve",false),null));
+                    action("Check this request",()->dispatch(new JSONObject().put("op","lookup")
+                        .put("id",a.getString("id")),null));
+                    return;
+                }
                 for(boolean approve:new boolean[]{false,true})
                     action(approve?"Approve withdrawal":"Cancel",()->{
                         start("Saving decision…");
@@ -534,7 +540,11 @@ public final class Desktop {
                     });
                 return;
             } else if(r.has("cancelled")) text("Cancelled. Balance unchanged.");
-            else if(r.has("receipt")) text("Withdrawal saved. Balance "+money(r.getJSONObject("receipt").getInt("balance")));
+            else if(r.has("receipt")) {
+                JSONObject receipt=r.getJSONObject("receipt");
+                text("Withdrawal saved. Balance "+money(receipt.getInt("balance")));
+                text("Receipt "+receipt.getString("id"));
+            }
             else text("Balance "+money(r.getInt("balance")));
         }
         done();

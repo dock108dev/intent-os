@@ -1,3 +1,5 @@
+#[cfg(feature = "vm")]
+mod console;
 mod grounding;
 #[cfg(feature = "vm")]
 pub mod local;
@@ -72,6 +74,7 @@ struct Plan {
 pub enum Request {
     Plan { prompt: String },
     Decide { id: String, approve: bool },
+    Lookup { id: String },
 }
 
 #[cfg(any(not(feature = "vm"), test))]
@@ -194,6 +197,9 @@ pub struct Broker {
     balance: u32,
     last: Option<Receipt>,
     pending: Option<Pending>,
+    uncertain: bool,
+    #[cfg(test)]
+    fail_sync: bool,
 }
 
 impl Broker {
@@ -238,6 +244,9 @@ impl Broker {
             balance,
             last,
             pending: None,
+            uncertain: false,
+            #[cfg(test)]
+            fail_sync: false,
         })
     }
 
@@ -263,6 +272,13 @@ impl Broker {
             return Err("Please specify one action and its exact value. Nothing changed.".into());
         }
         // Validate the complete sequence before releasing any effects.
+        if self.uncertain
+            && steps
+                .iter()
+                .any(|s| matches!(s, Balance {} | Withdraw { .. }))
+        {
+            return Err("Outcome uncertain. Lock and check the saved receipt.".into());
+        }
         match steps {
             [Review { source }] => return Ok(json!({"review":source})),
             [Rover { command }] => return Ok(json!({"rover":command})),
@@ -311,6 +327,23 @@ impl Broker {
         Ok(json!({"actions":steps}))
     }
 
+    pub fn lookup(&self, id: &str) -> Result<Value, String> {
+        if !self.current() {
+            return Err("Evidence unavailable. Lock and verify the profile.".into());
+        }
+        if let Some(r) = self.last.as_ref().filter(|r| r.id == id) {
+            return Ok(json!({"receipt":r}));
+        }
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.id == id && boot_time() < p.deadline)
+        {
+            return Err("Still pending. Press F12 to review.".into());
+        }
+        Err("No matching last receipt. Check F12 before another request.".into())
+    }
+
     pub fn decide(&mut self, id: &str, approve: bool) -> Result<Value, String> {
         let expired = "Approval expired or already used.";
         let pending = self
@@ -340,8 +373,7 @@ impl Broker {
             cents,
             balance: next,
         };
-        // Lock the
-        // stable directory inode, since rename replaces the ledger inode.
+        // Lock the stable directory inode. Rename replaces the ledger inode.
         let parent = self
             .path
             .parent()
@@ -376,7 +408,11 @@ impl Broker {
         fs::rename(&tmp, &self.path).map_err(|_| failed)?;
         self.balance = next;
         self.last = Some(receipt.clone());
-        if dir.sync_all().is_err() || !self.current() {
+        let synced = dir.sync_all().is_ok();
+        #[cfg(test)]
+        let synced = synced && !self.fail_sync;
+        if !synced || !self.current() {
+            self.uncertain = true;
             return Err(
                 "Outcome uncertain. Reopen and check the receipt before any new request.".into(),
             );
@@ -385,8 +421,9 @@ impl Broker {
     }
 
     fn current(&self) -> bool {
-        Self::open(self.path.clone())
-            .is_ok_and(|b| b.balance == self.balance && b.last == self.last)
+        !self.uncertain
+            && Self::open(self.path.clone())
+                .is_ok_and(|b| b.balance == self.balance && b.last == self.last)
     }
 }
 
@@ -450,6 +487,27 @@ mod tests {
         assert_eq!(a.decide(&first, true).unwrap()["receipt"]["balance"], 49893);
         assert!(b.decide(&second, true).is_err());
         assert_eq!(Broker::open(path).unwrap().last.unwrap().id, first);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_directory_sync_never_confirms_or_retries() {
+        let dir = PathBuf::from(format!("target/sync-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("balance.json");
+        fs::write(&path, b"50000").unwrap();
+        let mut b = Broker::open(path.clone()).unwrap();
+        let id = b.authorize(BANK).unwrap()["approval"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        b.fail_sync = true;
+        assert!(b.decide(&id, true).unwrap_err().contains("uncertain"));
+        assert!(b.lookup(&id).is_err());
+        assert!(b.authorize(BANK).is_err());
+        let mut reopened = Broker::open(path.clone()).unwrap();
+        assert_eq!(reopened.lookup(&id).unwrap()["receipt"]["balance"], 40000);
+        assert!(reopened.decide(&id, true).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 

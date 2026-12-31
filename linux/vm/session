@@ -72,16 +72,17 @@ while true; do
         # Local authenticated readback. No user content is written to serial.
         (
             cd /home
+            printf '\033[2J\033[H\033[3J'
             echo 'Intent OS    /    Saved state verification'
-            printf 'Fictional balance (cents)   '
-            tr -cd '0-9' <ledger/balance.json
-            echo
+            /profile /home
             sha256sum ledger/balance.json
-            cd intent/.local/state/intent-os
-            for f in notes dashboard.txt reviews rover; do
-                if test -f "$f"; then sha256sum "$f"; fi
-            done
-            if test -f rover; then tail -n +2 rover | cut -d ' ' -f2- | tr -cd 'a-z0-9 \n'; fi
+            if test -d intent/.local/state/intent-os; then
+                cd intent/.local/state/intent-os
+                for f in notes dashboard.txt reviews rover; do
+                    if test -f "$f"; then sha256sum "$f"; fi
+                done
+                if test -f rover; then tail -n +2 rover | cut -d ' ' -f2- | tr -cd 'a-z0-9 \n'; fi
+            fi
             echo 'Closing in 15 seconds.'
         ) >/dev/tty2
         echo 'REPORT VERIFIED'
@@ -100,6 +101,7 @@ while true; do
     chmod 640 "$XAUTHORITY"
     chvt 1
     xinit /start-home -- /display :0 vt1 -auth "$XAUTHORITY" -nolisten tcp -s 0 -dpms -extension GLX -extension XTEST
+    printf '\033[2J\033[H\033[3J' >/dev/tty3
     echo 1 >/sys/fs/cgroup/customers/cgroup.kill
     rm -f "$XAUTHORITY"
     umount /tmp /dev/shm

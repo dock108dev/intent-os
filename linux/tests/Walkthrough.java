@@ -116,17 +116,31 @@ public final class Walkthrough extends Smoke {
         request(18,"standard","$500"); click("Cancel"); waitReply(); expect("Cancelled");
         request(19,"standard","$500");
         request(18,"standard","$500");
-        JButton[] approve = {null};
-        ui(() -> {
-            for (Component c : d.page.getComponents())
-                if (c instanceof JButton b && b.getText().equals("Approve withdrawal")) approve[0]=b;
-            approve[0].doClick(0);
+        String[] id={null};
+        ui(()->{
+            String page=inspect(d.page,null);
+            require(!page.contains("Approve withdrawal"),"Home approve control");
+            id[0]=page.split("Request ")[1].substring(0,32);
         });
-        waitReply(); expect("$400"); capture("bank");
-        // Replay the same listener, which captured the original approval ID.
-        ui(() -> approve[0].doClick(0));
-        waitReply(); expect("already used"); request(19,"standard","$400");
-        System.out.println("PASS local note, pin, mixer, cancellation, single debit and duplicate refusal");
+        String forged=new org.json.JSONObject().put("op","decide").put("approve",true)
+                .put("id",id[0]).toString();
+        d.requests.write(forged+"\n"); d.requests.flush();
+        require(d.results.readLine().contains("F12"),"Home approval accepted");
+        // XTEST input is available only here. It must never reach evdev.
+        Robot robot=new Robot();
+        for(int key:new int[]{KeyEvent.VK_F12,KeyEvent.VK_A,KeyEvent.VK_Y}) {
+            robot.keyPress(key);robot.keyRelease(key);
+        }
+        // Freeze Home, leaving its request pipe open. The host supplies
+        // keyboard events only, then our separate child resumes the JVM.
+        long pid=ProcessHandle.current().pid();
+        new ProcessBuilder("/bin/sh","-c","sleep 12; kill -CONT "+pid).start();
+        System.out.println("TEST SYSTEM DECISION");
+        new ProcessBuilder("/bin/kill","-STOP",Long.toString(pid)).start().waitFor();
+        d.requests.write(forged+"\n"); d.requests.flush();
+        require(d.results.readLine().contains("F12"),"Home replay accepted");
+        request(19,"standard","$400"); capture("bank");
+        System.out.println("PASS frozen Home, independent debit and Home replay refusal");
     }
     static void checkSaved() throws Exception {
         for (String f : files)
@@ -162,7 +176,8 @@ public final class Walkthrough extends Smoke {
             request(0,"late","Could not read or save local state");
             unchanged(before);
             request(18,"standard","$400");
-            click("Approve withdrawal"); waitReply(); expect("Ledger update failed");
+            System.out.println("TEST SYSTEM DECISION");
+            Thread.sleep(12000);
         } finally {
             Files.deleteIfExists(fill);
         }

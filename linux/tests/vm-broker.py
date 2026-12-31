@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import resource
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -72,9 +73,19 @@ def recover(child, directory):
     ledger = directory / "balance.json"
     prompt = dict(op="plan", prompt="Please withdraw 23.45 dollars")
 
+    # Match guard's inherited packet channel, separate from Home's pipes.
+    broker, guard = socket.socketpair(type=socket.SOCK_SEQPACKET)
+    assert broker.fileno() == 3
+    guard.settimeout(4)
+
     def start():
-        return subprocess.Popen([child, "desktop"], cwd=directory, stdin=subprocess.PIPE,
-                                stdout=subprocess.PIPE, preexec_fn=limits, stderr=subprocess.DEVNULL)
+        return subprocess.Popen([child, "supervised"], cwd=directory, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, preexec_fn=limits, stderr=subprocess.DEVNULL,
+                                pass_fds=(broker.fileno(),))
+
+    def control(command):
+        guard.send(command.encode())
+        return guard.recv(1024).decode()
 
     def send(p, request):
         p.stdin.write(json.dumps(request).encode() + b"\n")
@@ -91,32 +102,56 @@ def recover(child, directory):
 
     with start() as p:
         first = approval(p)
+        assert first["id"] in control("view")
         retry = approval(p)
-        assert first != retry and "error" in ask(p, first)
+        assert first != retry and "error" in ask(p, retry)
+        assert "expired" in control("yes " + first["id"])
+        assert "refused" in control("yes " + retry["id"])
+        assert retry["id"] in control("view")
+        assert "refused" in control("yes " + retry["id"] + " 1")
         assert ask(p, dict(retry, approve=False)) == {"cancelled": True}
-        assert "error" in ask(p, retry)
         stale = approval(p)
+        assert stale["id"] in control("view")
         p.kill()
     assert ledger.read_bytes() == b"50000"
     with start() as p:
-        assert "error" in ask(p, stale)
+        assert "refused" in control("yes " + stale["id"])
         commit = approval(p)
-        send(p, commit)
-        # Stop after the rename, deliberately losing the receipt.
+        assert "error" in ask(p, commit)
+        assert commit["id"] in control("view")
+        # Leave Home stuck in a partial write and lose the decision reply.
+        p.stdin.write(b"{")
+        p.stdin.flush()
+        guard.send(("yes " + commit["id"]).encode())
         deadline = time.monotonic() + 4
         while ledger.read_bytes() == b"50000" and time.monotonic() < deadline:
             time.sleep(0.001)
         p.kill()
-    assert json.loads(ledger.read_bytes()) == dict(version=1, sequence=1, id=commit["id"],
-                                                   before=50000, cents=2345, balance=47655)
+    guard.close()
+    broker.close()
+    saved = ledger.read_bytes()
+    assert json.loads(saved) == dict(version=1, sequence=1, id=commit["id"],
+                                    before=50000, cents=2345, balance=47655)
+    broker, guard = socket.socketpair(type=socket.SOCK_SEQPACKET)
+    guard.settimeout(4)
     with start() as p:
+        assert commit["id"] in control("view")
+        assert "refused" in control("yes " + commit["id"])
         assert "error" in ask(p, commit)
-        assert ask(p, dict(op="plan", prompt="Check my balance")) == {"balance": 47655}
+        assert ledger.read_bytes() == saved
+        second = approval(p)
+        assert second != commit and second["id"] in control("view")
+        result = control("yes " + second["id"])
+        assert "Committed" in result and second["id"] in result
+        assert "refused" in control("yes " + second["id"])
+        assert ask(p, dict(op="plan", prompt="Check my balance")) == {"balance": 45310}
         p.stdin.close()
         assert p.wait(timeout=4) == 0
-    assert json.loads(ledger.read_bytes()) == dict(version=1, sequence=1, id=commit["id"],
-                                                   before=50000, cents=2345, balance=47655)
-    print("PASS approval replacement, cancellation, broker death and lost receipt")
+    guard.close()
+    broker.close()
+    assert json.loads(ledger.read_bytes()) == dict(version=1, sequence=2, id=second["id"],
+                                                   before=47655, cents=2345, balance=45310)
+    print("PASS Home denial, stale and malformed decisions, lost reply, two equal amounts")
 
 
 def check(binary, directory):

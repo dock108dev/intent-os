@@ -52,6 +52,14 @@ fn death_before_commit_and_unread_receipt() {
     let mut child = start();
     assert!(ask(&mut child, stale)["error"].is_string());
     let commit = confirm(ask(&mut child, request));
+    if cfg!(feature = "vm") {
+        assert!(ask(&mut child, commit)["error"].is_string());
+        assert_eq!(fs::read(&ledger).unwrap(), b"50000");
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
+        fs::remove_dir_all(dir).unwrap();
+        return;
+    }
     writeln!(child.stdin.as_mut().unwrap(), "{commit}").unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while fs::read(&ledger).unwrap() == b"50000" && Instant::now() < deadline {

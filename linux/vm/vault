@@ -40,6 +40,7 @@ open_profile() {
 }
 printf '\033[2J\033[H\033[3J' >&3
 show 'Intent OS     /     Offline laptop' ''
+show 'Press F12 or right click for System Review. Only approve there.' ''
 case "$1" in
 enroll)
     test "$(cat /sys/block/vdb/serial)" = INTENT-NEW-KEY

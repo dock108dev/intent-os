@@ -36,17 +36,20 @@ static int secret(const char *path) {
     return close(file) != 0;
 }
 
-static void launch(int uid, int in, int out) {
+static void launch(int uid, int in, int out, int peer) {
     check(dup2(in, 0) == 0 && dup2(out, 1) == 1);
     // Descendants cannot escape the group even by starting a new session.
     int fd = open("/sys/fs/cgroup/customers/cgroup.procs", O_WRONLY);
     check(fd >= 0 && write(fd, "0", 1) == 1);
+    // Discard both control endpoints in the Home child before changing UID.
+    if (peer >= 0) check(dup2(peer, 3) == 3);
+    check(close_range(peer >= 0 ? 4 : 3, ~0U, 0) == 0);
     check(setgroups(0,NULL) == 0 && setgid(uid) == 0 && setuid(uid) == 0);
     check(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
     if (uid == 1002) {
         check(chdir("/home/ledger") == 0);
         check(clearenv() == 0);
-        execl("/bin/confine","confine","/intent-os/intent","desktop",NULL);
+        execl("/bin/confine","confine","/intent-os/intent","supervised",NULL);
     } else {
         execl("/bin/confine","confine","/intent-os/home",NULL);
     }
@@ -59,25 +62,33 @@ static long now(void) {
     return t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
+#include "control.h"
+
 int main(int argc, char **argv) {
     if (argc == 2) return secret(argv[1]);
     check(argc == 1);
-    int req[2], reply[2];
+    int req[2], reply[2], pair[2];
     check(pipe(req) == 0 && pipe(reply) == 0);
+    check(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair) == 0);
     pid_t broker = fork();
     check(broker >= 0);
-    if (!broker) launch(1002, req[0], reply[1]);
+    if (!broker) launch(1002, req[0], reply[1], pair[1]);
     pid_t home = fork();
     check(home >= 0);
-    if (!home) launch(1000, reply[0], req[1]);
-    check(close_range(3, ~0U, 0) == 0);
-    struct pollfd fds[32];
-    int count = 0;
+    if (!home) launch(1000, reply[0], req[1], -1);
+    channel = 3;
+    check(dup2(pair[0], channel) == channel && close_range(4, ~0U, 0) == 0);
+    tty = open("/dev/tty3", O_RDWR|O_NOCTTY|O_CLOEXEC);
+    check(tty >= 0);
     for (int i = 0; i < 32; i++) {
         char path[64];
         snprintf(path,sizeof path,"/dev/input/event%d",i);
         int fd = open(path,O_RDONLY|O_NONBLOCK|O_CLOEXEC);
-        if (fd >= 0) fds[count++] = (struct pollfd){fd, POLLIN, 0};
+        if (fd >= 0) {
+            int clock = CLOCK_MONOTONIC;
+            check(ioctl(fd, EVIOCSCLOCKID, &clock) == 0);
+            devices[count++] = (struct pollfd){fd, POLLIN, 0};
+        }
     }
     check(count > 0);
     // Report only the identity and capability masks, never the command line.
@@ -98,20 +109,34 @@ int main(int argc, char **argv) {
             fprintf(stderr,"Session child exit %s status=%d\n",ended==home?"Home":"broker",status);
             break;
         }
-        int n = poll(fds,count,100);
+        if (screen == HOME) check(active() == 1);
+        if (screen != HOME) {
+            check(active() == 3);
+            if (!ready && released()) {
+                struct timespec t;
+                check(clock_gettime(CLOCK_MONOTONIC, &t) == 0);
+                fresh = t.tv_sec * 1000 + t.tv_nsec / 1000000;
+                ready = 1;
+            }
+        }
+        int n = poll(devices,count,50);
         check(n >= 0 || errno == EINTR);
         if (now() >= deadline) break;
         for (int i = 0; i < count; i++) {
-            if (!(fds[i].revents & POLLIN)) continue;
+            check(!(devices[i].revents & ~POLLIN));
+            if (!(devices[i].revents & POLLIN)) continue;
             struct input_event events[32];
-            ssize_t bytes = read(fds[i].fd, events, sizeof events);
+            ssize_t bytes = read(devices[i].fd, events, sizeof events);
             for (int j = 0; j < bytes/(ssize_t)sizeof(*events); j++) {
                 struct input_event e = events[j];
+                control(e);
+                if (locking) goto seal;
                 if ((e.type == EV_KEY && e.value == 1) || e.type == EV_REL || e.type == EV_ABS)
                     deadline = now() + 300000;
             }
         }
     }
+seal:
     if (now() >= deadline) fprintf(stderr,"IDLE LOCK 300s\n");
     int fd = open("/sys/fs/cgroup/customers/cgroup.kill",O_WRONLY);
     check(fd >= 0 && write(fd,"1",1) == 1);

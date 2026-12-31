@@ -1,0 +1,44 @@
+#!/bin/sh
+# Offline only. No session processes or concurrent writers. Never follow a
+# user-controlled link as root. Parse only allowlisted files on private copies.
+set -eu
+umask 077
+src=$1
+dir=intent/.local/state/intent-os
+for d in intent intent/.local intent/.local/state "$dir" ledger; do
+    test ! -L "$src/$d"
+    if test -e "$src/$d"; then test -d "$src/$d"; fi
+done
+regular() {
+    test ! -L "$1" && test -f "$1" || exit 1
+    test "$(stat -c %h "$1")" = 1
+    test -s "$1"
+    test "$(stat -c %s "$1")" -le "$2"
+}
+stage=$(mktemp -d /run/check.XXXXXX)
+trap 'rm -rf "$stage"' EXIT
+chmod 711 "$stage"
+mkdir "$stage/ledger" "$stage/data"
+regular "$src/ledger/balance.json" 512
+cp "$src/ledger/balance.json" "$stage/ledger/"
+for name in notes dashboard.txt reviews rover; do
+    file=$src/$dir/$name
+    test ! -L "$file"
+    if test -e "$file"; then
+        limit=1048576
+        case "$name" in rover) limit=4096 ;; dashboard.txt) limit=2097152 ;; esac
+        regular "$file" "$limit"
+        cp "$file" "$stage/data/"
+    fi
+done
+chown -R 1002:1002 "$stage/ledger"
+chown -R 1000:1000 "$stage/data"
+peer() {
+    uid=$1
+    shift
+    /usr/bin/setpriv --reuid="$uid" --regid="$uid" --clear-groups --no-new-privs /bin/confine "$@"
+}
+(cd "$stage/data"; peer 1000 /intent-os/jre/bin/java -Xmx64m -XX:-UsePerfData \
+    -XX:+DisableAttachMechanism -XX:-CreateCoredumpOnCrash -XX:ErrorFile=/dev/null \
+    -cp /intent-os/classes:/intent-os/json.jar os.intent.ProfileCheck) >/dev/null 2>&1
+(cd "$stage/ledger"; peer 1002 /intent-os/intent report)

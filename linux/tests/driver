@@ -19,6 +19,10 @@ peer 1000 '
     test ! -w /home/ledger/balance.json
     test ! -r /dev/input/event0
     test ! -r /dev/vda3
+    test ! -w /dev/tty3
+    test ! -w /dev/uinput
+    xdpyinfo >/dev/null
+    echo "PASS same UID X access, no system VT or raw input"
     echo "PASS Home UID excluded from ledger and raw devices"
 '
 for uid in 1000 1002; do
@@ -28,6 +32,6 @@ done
 strace -f -qq -e trace=socket -o /run/families /supervise
 grep 'socket(' /run/families || :
 if test -e /run/shutdown; then
-    test "$(cat /home/ledger/balance.json)" = 40000
+    (cd /home/ledger && /intent-os/intent report) | grep -q '(40000 cents)'
     echo "PASS independent ledger readback"
 fi
