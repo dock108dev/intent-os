@@ -1,5 +1,6 @@
 mod broker;
 mod codex;
+mod source;
 
 use broker::{Broker, Request};
 use ring::{
@@ -64,8 +65,17 @@ fn exchange(
         )
         .map_err(fail)?;
     let mut result = dispatch(broker, provider, data).unwrap_or_else(|msg| json!({"error":msg}));
+    if let Some(view) = result["review"].as_str() {
+        result = source::read(&stream, view, mode == "Fixture")
+            .unwrap_or_else(|msg| json!({"error":msg}));
+    }
     result["mode"] = json!(mode);
     let mut out = serde_json::to_vec(&result)?;
+    if out.len() + 28 > 16384 {
+        out = serde_json::to_vec(
+            &json!({"mode":mode,"error":"Result truncated. Review progress unchanged."}),
+        )?;
+    }
     let mut reply = [0; 12];
     rng.fill(&mut reply).map_err(fail)?;
     key.seal_in_place_append_tag(

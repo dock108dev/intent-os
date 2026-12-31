@@ -9,7 +9,13 @@ permissions:
 jobs:
   fixture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 35]
+    env:
+      INTENT_API: ${{ matrix.api }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,6 +28,12 @@ jobs:
           cargo fmt --manifest-path controller/Cargo.toml --check
           cargo test --locked --manifest-path controller/Cargo.toml
           scripts/build
+      - name: Check synthetic browser sources and local rover
+        if: matrix.api == 28
+        run: |
+          python3 -m pip install playwright==1.62.0
+          scripts/sources
+          scripts/rover
       - name: Boot disposable stock Android on the hosted runner
         run: |
           scripts/sdk-emulator
@@ -29,12 +41,44 @@ jobs:
           sudo chmod g+rw /dev/kvm
           scripts/emulator start > .cloud/boot.log 2>&1 &
           scripts/emulator wait || { tail -50 .cloud/boot.log; exit 1; }
+          scripts/emulator adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME |
+            tr -d '\r' | awk '/com.android.launcher3\// {print $1}' > .cloud/stock
+          test -s .cloud/stock
           scripts/install
+          source scripts/env
+          installed=$(device shell pm path os.intent | tr -d '\r' | cut -d: -f2)
+          device exec-out cat "$installed" | cmp - .cloud/intent.apk
+          sha256sum .cloud/intent.apk
+          device shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | grep -F os.intent/.Home
+      - name: Check Android 15 controls
+        if: matrix.api == 35
+        run: scripts/clearance
       - name: Exercise native UI and headless fixtures
+        if: matrix.api == 28
         run: |
           scripts/controller fixture &
           controller_pid=$!
           trap 'kill "$controller_pid" || true' EXIT
+          FIXTURE_PID="$controller_pid" scripts/replay --fixture
           scripts/emulator adb shell media volume --stream 3 --set 11 --get
           scripts/acceptance --fixture
           scripts/headless 'Show my balance.' | grep -F '$400.00'
+      - name: Prepare synthetic Home walkthrough
+        if: matrix.api == 28 && github.event_name == 'pull_request'
+        run: python3 -B sources/walkthrough.py
+      - name: Retain only the synthetic review panels
+        if: matrix.api == 28 && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-home
+          path: .cloud/walkthrough/*.png
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+      - name: Restore disposable launcher and bridge
+        if: always() && hashFiles('.cloud/stock') != ''
+        run: |
+          scripts/emulator adb shell cmd package set-home-activity "$(cat .cloud/stock)"
+          scripts/emulator adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | grep -F "$(cat .cloud/stock)"
+          scripts/emulator adb reverse --remove tcp:38761
+          scripts/emulator stop

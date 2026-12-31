@@ -10,6 +10,24 @@
           {
             "type": "object",
             "additionalProperties": false,
+            "required": ["name", "source"],
+            "properties": {
+              "name": {"type": "string", "enum": ["source.review"]},
+              "source": {"type": "string", "enum": ["replay", "yankees", "social", "score", "feed"]}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "command"],
+            "properties": {
+              "name": {"type": "string", "enum": ["rover.command"]},
+              "command": {"type": "string", "enum": ["resume", "board", "hint", "hide", "left", "right", "forward", "retry"]}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
             "required": ["name"],
             "properties": {
               "name": {"type": "string", "enum": ["device.get_status", "notes.list", "demo_bank.get_balance"]}

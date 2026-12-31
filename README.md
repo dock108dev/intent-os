@@ -51,3 +51,47 @@ scripts/emulator adb shell dumpsys audio
 Headless instrumentation starts a fresh app process, calls the same controller and adapters, and declines withdrawals. It can interrupt a visible task. It provides no always-on background service.
 
 `scripts/acceptance --fixture` exercises the visible launcher on a fresh disposable fixture instance. It changes volume, writes a synthetic note, restarts Home, tests cancellation and a $100 fictional debit, and checks pinning and dismissal. Captures go to `.cloud/evidence/`. CI also builds and signs the APK and checks the final balance through instrumentation. Live account tests stay separate.
+
+## Sprint 2 · Synthetic stories
+
+Use a fresh disposable Linux checkout and AVD. Follow the setup above. Install Python Playwright 1.62.0 and a sandbox-capable system Chromium or Google Chrome. No browser sign-in, account, real feed or live score is involved. Keep the controller in **fixture** mode. Open **Stories**, choose a request and tap Send. The existing **Examples** remain separate.
+
+1. **Review the replay.** Choose **Since 6:30 PM**. Open A and tap **Done**. Send again for B and C. Open **Full window**. In another terminal run `echo late > .cloud/scenario` while the card is open. **Mark caught up** saves A B C. Tap Done and relaunch. D is still new despite its earlier event time. Acknowledge it, then check again for a verified empty window. Return to `echo standard > .cloud/scenario` for the other stories.
+2. **Catch me up on the live Yankees game. What did I miss since I last checked?** The synthetic starting position is the fourth, tied 1–1. Open the two scoring plays, mark the window and leave. Replay with `quiet`, then `correction`. The corrected play has the same event ID and a higher revision.
+3. **Any posts I missed since I was last on Instagram?** Choose **Since 6:30 PM**. Four fictional accounts shared six posts. Open the meetup pair and leave with Done. The other four remain available. Marking a group acknowledges just those revisions. The group never represents an Instagram home feed.
+4. **Resume my game. What was I trying to do?** Get a hint. Show the board, rotate right, hide it and send **Move forward one tile.** Reopen at B2 heading east with one move left. Turning on loose ground is illegal. **Stories → Local board** and **Saved reviews** work without the controller. Saved source data is dated and read-only.
+
+The optional `.cloud/scenario` file is a local fixture control. Remove the file you created after manual testing. It selects a fixed synthetic log, with no URL, selector or script arguments. The browser uses a disposable home and offline intercepted origins. A check reads at most two pages and twelve distinct events. Partial, stale and unavailable data cannot advance review progress. Home stores one complete snapshot per scope and separate check, view and acknowledgment records under app-private storage. These bounded demo histories have no production retention policy.
+
+### Repeatable verification
+
+Run from the root. For the paired replay use a **fresh** installation with only the provisioned key in the app files directory and no scenario file. Keep `scripts/controller fixture` running. The replay temporarily removes and restores its own reverse mapping. Retain captures only under ignored `.cloud/evidence/`.
+
+```bash
+source scripts/env
+cargo fmt --manifest-path controller/Cargo.toml --check
+cargo test --locked --manifest-path controller/Cargo.toml
+scripts/rover
+scripts/sources
+scripts/replay --fixture
+scripts/acceptance --fixture
+scripts/headless 'Show my balance.'
+scripts/view --check
+```
+
+On a clean synthetic API 28 run, `python3 -B sources/walkthrough.py` lays out five sets of named captures with the status and navigation bars excluded. The PR check retains just these fixture panels for seven days. Raw originals, account directories, keys and app data stay outside the artifact.
+
+The source suite includes a broker disconnect and retry. The viewer check covers only the emulator mirror. See [paired tasks](docs/comparison.md), [source decisions](docs/sources.md) and [Sprint 2](https://github.com/dock108dev/intent-os/issues/3). The changed planner and schema require fresh signed-out isolation verification before any separately authorized Mac use. Keep cold offline phone control and inference in [Sprint 3](https://github.com/dock108dev/intent-os/issues/4).
+
+For Android 15 use another fresh disposable environment. Set `export INTENT_API=35` before setup, then boot and install as above. Run `scripts/clearance` to compare the bottom of the composer and controls with the navigation bar and software keyboard. CI runs this separately from the stock API 28 replay.
+
+After either run, restore the stock launcher confirmed by `cmd package query-activities`, remove only the mapping installed by this demo and stop the disposable emulator. The pinned stock images use Launcher3.
+
+```bash
+stock=$(scripts/emulator adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME |
+    tr -d '\r' | awk '/com.android.launcher3\// {print $1}')
+test -n "$stock" && scripts/emulator adb shell cmd package set-home-activity "$stock"
+scripts/emulator adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+scripts/emulator adb reverse --remove tcp:38761
+scripts/emulator stop
+```
