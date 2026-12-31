@@ -89,12 +89,12 @@ select_backup() {
     head -c 64 "$work/key-medium" >"$key"
     cryptsetup open --readonly --key-file "$key" /dev/vdb archive
     mount -t ext4 -o ro,noload,nodev,nosuid,noexec /dev/mapper/archive "$archive"
-    reason='Invalid saved activity. No import. Try another verified backup.'
+    reason='Invalid saved activity. Check another verified backup.'
     /profile "$archive" snapshot >"$work/summary"
     close_archive
     comparison=missing
     if test -b /dev/vdd; then
-        reason='Invalid reference. No import. Check your separate reference medium.'
+        reason='Invalid reference. Check your separate reference medium.'
         reference
         head -c 1048576 /dev/vdd >"$work/supplied"
         head -c 75 "$work/supplied" >"$work/record"
@@ -165,7 +165,7 @@ test "$(cat /sys/block/vdb/size)" = 655360
 test "$(cat /sys/block/vdc/size)" = 2048
 case "$mode" in
 compare)
-    reason='Backup or key invalid. Check the pair. No import.'
+    reason='Backup or key invalid. Check the pair and try again.'
     select_backup
     reason='Could not compare saved work. Check the media again.'
     compare_work "$work/local" "$selected"

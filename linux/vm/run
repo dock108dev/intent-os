@@ -150,4 +150,4 @@ if args.action == "demo":
 if proc.returncode or "FAILED" in report or any(m not in report for m in markers):
     raise SystemExit("Guest did not confirm success")
 if args.action == "report":
-    print("Check ended. Use the private guest result. Nothing imported.")
+    print("Read-only check ended. Use the private guest result.")

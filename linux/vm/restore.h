@@ -43,7 +43,7 @@ static int report(void) {
     check(active() == 2 && dprintf(tty,
         "\033[1;36mINTENT OS   /   RECOVERY CHECK   /   READ ONLY\033[0m\n\n%.*s\n"
         "Enter, Esc or L to lock and power off. Idle lock in 5 minutes.\n"
-        "Run report again to recheck. Nothing imported.\n", (int)n, body) > 0);
+        "This check changes nothing. Run report again to recheck.\n", (int)n, body) > 0);
     fprintf(stderr, "REPORT READY\n");
     long deadline = now() + 300000;
     for (;;) {
