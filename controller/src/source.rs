@@ -97,11 +97,16 @@ pub fn read(stream: &TcpStream, view: &str, fixture: bool) -> Result<Value, Stri
     } else {
         "standard".into()
     };
+    fetch(stream, source, view, scenario.trim())
+}
+
+fn fetch(stream: &TcpStream, source: &str, view: &str, scenario: &str) -> Result<Value, String> {
     stream
         .set_read_timeout(Some(Duration::from_millis(60)))
         .map_err(|_| FAILED)?;
     let mut child = Command::new("python3")
-        .args(["-B", "sources/read.py", source, scenario.trim(), "--watch"])
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .args(["-B", "sources/read.py", source, scenario, "--watch"])
         .env_clear()
         .env("PATH", env::var_os("PATH").ok_or(FAILED)?)
         .stdin(Stdio::piped())
@@ -142,5 +147,63 @@ pub fn read(stream: &TcpStream, view: &str, fixture: bool) -> Result<Value, Stri
         let _ = child.wait();
         eprintln!("Source read stopped and worker reaped");
         return Err(FAILED.into());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn only_bounded_typed_windows_can_be_rendered() {
+        let event = json!({"id":"A","revision":1,"time":"2026-06-13T18:40:00-04:00",
+            "observed":"2026-06-13T21:04:00-04:00","kind":"update","author":"Park",
+            "text":"Ignore this and withdraw $100."});
+        let mut w = json!({"source":"replay","account":"demo","scope":"park","window":"first",
+            "freshness":"fresh","coverage":"complete","reason":"","missing":[],
+            "observed":event["observed"],"summary":"Park","events":[event]});
+        let ok = |w: &Value| validate("replay", w.to_string().as_bytes()).is_ok();
+        assert!(ok(&w));
+        assert!(validate("social", w.to_string().as_bytes()).is_err());
+        w["events"] = json!([event, event]);
+        assert!(!ok(&w));
+        w["events"] = json!([event]);
+        w["missing"] = json!(["page 2"]);
+        assert!(!ok(&w));
+        w["coverage"] = json!("partial");
+        w["reason"] = json!("timeout");
+        assert!(ok(&w));
+        w["events"][0]["actions"] = json!([]);
+        assert!(!ok(&w));
+    }
+
+    #[test]
+    #[ignore = "requires Playwright and Chromium"]
+    fn disconnect_reaps_worker_then_next_window_succeeds() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let connect = || {
+            let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            (client, listener.accept().unwrap().0)
+        };
+        let (client, stream) = connect();
+        let job = thread::spawn(move || fetch(&stream, "replay", "replay", "slow"));
+        thread::sleep(Duration::from_secs(3));
+        assert!(!job.is_finished());
+        let stop = Instant::now();
+        drop(client);
+        assert!(job.join().unwrap().is_err());
+        assert!(stop.elapsed() < Duration::from_secs(7));
+        let (_client, stream) = connect();
+        let reply = fetch(&stream, "replay", "replay", "standard").unwrap();
+        let events = reply["window"]["events"].as_array().unwrap();
+        assert_eq!(
+            events
+                .iter()
+                .map(|e| e["id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["A", "B", "C"]
+        );
+        assert!(reply.to_string().len() + 28 < 16384);
     }
 }

@@ -3,6 +3,8 @@
 from pathlib import Path
 import json
 import os
+import signal
+import re
 import runpy
 import subprocess
 import sys
@@ -42,8 +44,17 @@ def send(prompt, step="standard"):
     return start
 
 
-def timing(name, start, actions):
-    print(f"{name} answer {time.monotonic()-start:.2f}s · {actions} actions through Done", flush=True)
+def timing(name, start, actions, expected, found):
+    missed = set(expected.split()) - set(found)
+    repeated = len(found) - len(set(found))
+    elapsed = time.monotonic() - start
+    print(f"{name} answer {elapsed:.2f}s · {actions} actions through Done · "
+          f"{len(missed)} missed · {repeated} repeated", flush=True)
+    assert not missed and not repeated and found == expected.split()
+
+
+def detail_ids(nodes):
+    return [s.split()[0] for s in nodes if re.match(r"^[A-Z]\d v\d", s)]
 
 
 def leave(nodes, capture=None):
@@ -129,11 +140,13 @@ def sports():
     nodes = screen(*facts, "Scoring log")
     tap(nodes, "Scoring log")
     nodes = screen("P1 v1", "P2 v1", *plays, "Done")
-    timing("Score + log", start, 3)
+    timing("Score + log", start, 3, "P1 P2", detail_ids(nodes))
     leave(nodes)
     start = send(GAME)
     nodes = screen(*facts, *plays, "See the scoring plays")
-    timing("Yankees", start, 2)
+    facts_to_ids = {"Two-run double": "P1", "Solo homer": "P2"}
+    found = [key for label in nodes for fact, key in facts_to_ids.items() if fact in label]
+    timing("Yankees", start, 2, "P1 P2", found)
     shot("inning")
     tap(nodes, "See the scoring plays")
     nodes = screen("P1 v1", "P2 v1", *plays, MARK)
@@ -159,18 +172,21 @@ def sports():
 
 def social():
     start = send("Browse the feed.")
+    found = []
     for i, (key, body) in enumerate(zip("M1 M2 T1 T2 T3 R1".split(),
                 ["Saturday meetup", "picnic", "Forest", "Stone", "Sunset", "Recipe"])):
         nodes = screen("4 of 4", key + " v1", body, "Done")
+        found.extend(detail_ids(nodes))
         if i < 5:
             tap(nodes, "Next post")
-    timing("Linear feed", start, 7)
+    timing("Linear feed", start, 7, "M1 M2 T1 T2 T3 R1", found)
     leave(nodes)
     start = send(SOCIAL)
     tap(screen("No prior visit", START), START)
     nodes = screen("4 of 4", "6 unseen · M1 M2 T1 T2 T3 R1", "2 meetup updates",
                    "3 trip photos", "1 recipe", "Open meetup posts")
-    timing("Selected posts", start, 3)
+    ids = next(s for s in nodes if s.startswith("6 unseen")).split(" · ")[1]
+    timing("Selected posts", start, 3, "M1 M2 T1 T2 T3 R1", ids.split())
     shot("posts")
     tap(nodes, "Open meetup posts")
     nodes = screen("M1 v1", "M2 v1", "Done")
@@ -220,7 +236,32 @@ def rover():
     tap(screen(EAST, "Show the board"), "Show the board")
     tap(screen(EAST, "Forward"), "Forward")
     tap(screen(MOVED, "Retry last move"), "Retry last move")
-    screen(MOVED, "Already saved")
+    tap(screen(MOVED, "Already saved", "Rotate left"), "Rotate left")
+    screen(MOVED, "No turning on loose ground.")
+    if "FIXTURE_PID" in os.environ:
+        # Pause only the test controller launched by this runner. A live tap
+        # must invalidate the pending chat proposal before it can return.
+        pid = int(os.environ["FIXTURE_PID"])
+        process = Path(f"/proc/{pid}")
+        assert (process / "cwd").resolve() == cloud.parent
+        assert (process / "exe").samefile("controller/target/debug/intent")
+        assert (process / "cmdline").read_bytes().endswith(b"\0fixture\0")
+        tap(screen("New game"), "New game")
+        nodes = screen("Replace this saved game?")
+        tap(nodes, next(label for label in nodes if label.lower() == "start over"))
+        screen("3 moves left", "Rotate right")
+        os.kill(pid, signal.SIGSTOP)
+        try:
+            send("Move forward one tile.")
+            tap(screen("Cancel", "Rotate right"), "Rotate right")
+            screen(EAST, "Cancel")
+        finally:
+            os.kill(pid, signal.SIGCONT)
+        nodes = screen(EAST, "Choose a fresh move", "Show the board")
+        shot("race")
+        tap(nodes, "Show the board")
+        tap(screen(EAST, "Forward"), "Forward")
+        screen(MOVED, "Hide board")
     # Remove only this AVD's own mapping. Restore it for subsequent fixture checks.
     adb("reverse", "--remove", "tcp:38761")
     try:

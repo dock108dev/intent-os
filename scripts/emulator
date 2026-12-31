@@ -19,6 +19,16 @@ require_intent() {
 
 case ${1:-} in
     start)
+        api=${INTENT_API:-28}
+        case "$api" in
+            28) keyboard=yes; ram=1536 ;;
+            35) keyboard=no; ram=2560 ;;
+            *) echo "Expected INTENT_API 28 or 35" >&2; exit 1 ;;
+        esac
+        if [[ -f $ANDROID_AVD_HOME/intent.ini ]] && ! grep -qx "target=android-$api" "$ANDROID_AVD_HOME/intent.ini"; then
+            echo "Use a fresh disposable AVD for a different Android version" >&2
+            exit 1
+        fi
         mkdir -p "$ANDROID_AVD_HOME/intent.avd"
         adb start-server
         if adb devices | grep -q "^$ANDROID_SERIAL[[:space:]]"; then
@@ -28,7 +38,7 @@ case ${1:-} in
         cat > "$ANDROID_AVD_HOME/intent.ini" <<EOF
 avd.ini.encoding=UTF-8
 path=$ANDROID_AVD_HOME/intent.avd
-target=android-28
+target=android-$api
 EOF
         cat > "$ANDROID_AVD_HOME/intent.avd/config.ini" <<EOF
 AvdId=intent
@@ -36,20 +46,20 @@ avd.ini.displayname=Intent OS
 abi.type=x86_64
 hw.cpu.arch=x86_64
 hw.cpu.ncore=1
-hw.keyboard=yes
+hw.keyboard=$keyboard
 hw.lcd.width=540
 hw.lcd.height=1080
 hw.lcd.density=220
 hw.gpu.enabled=yes
 hw.gpu.mode=swiftshader_indirect
-hw.ramSize=1536
+hw.ramSize=$ram
 hw.audioInput=no
 hw.battery=yes
 hw.camera.back=none
 hw.camera.front=none
 hw.sdCard=no
 disk.dataPartition.size=6G
-image.sysdir.1=system-images/android-28/default/x86_64/
+image.sysdir.1=system-images/android-$api/default/x86_64/
 tag.id=default
 tag.display=Default
 vm.heapSize=256

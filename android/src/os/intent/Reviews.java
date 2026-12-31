@@ -75,7 +75,7 @@ final class Reviews {
             JSONArray rows = window.getJSONArray("events");
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject event = rows.getJSONObject(i);
-                if (!"social".equals(window.getString("source"))
+                if ("yankees".equals(window.getString("source"))
                         || event.getString("time").compareTo("2026-06-13T18:30:00-04:00") >= 0)
                     all.add(event);
             }
@@ -131,7 +131,8 @@ final class Reviews {
             if (cached) caption("Cached offline · No fresh check · " + stamp(window));
             else if (writable) caption("Complete · " + stamp(window));
             else {
-                text(window.optString("freshness") + " · " + coverage + " · " + window.optString("reason"));
+                text(("stale".equals(window.optString("freshness")) ? "stale · " : "")
+                        + coverage + (window.optString("reason").isEmpty() ? "" : " · " + window.optString("reason")));
                 JSONArray missing = window.optJSONArray("missing");
                 if (missing.length() > 0) caption("Missing " + missing.optString(0));
                 caption("As of " + stamp(window) + "\nLast successful check · " + state.optString("check", "none"));
@@ -149,7 +150,7 @@ final class Reviews {
             }
             List<JSONObject> shown = !writable || full ? all : unseen;
             heading();
-            if (!sports && (writable || cached || state.optBoolean("start")))
+            if (!sports && !view.equals("score") && (writable || cached || state.optBoolean("start")))
                 caption("Since 6:30 PM · Selected scope only");
             if (!window.optString("summary").isEmpty()) text(window.optString("summary"));
             if (!writable) caption("Read only · Progress unchanged");
@@ -159,7 +160,7 @@ final class Reviews {
             } else if (shown.isEmpty() && writable) {
                 text("All viewed · Not marked caught up");
             } else if (!shown.isEmpty()) {
-                if (sports) {
+                if (sports || view.equals("score")) {
                     for (JSONObject e : shown) text(e.optString("text"));
                     button("See the scoring plays", () -> detail(shown));
                 } else {
@@ -168,7 +169,8 @@ final class Reviews {
                     if ("social".equals(view)) {
                         List<JSONObject> meet = group(shown, "meetup");
                         text(meet.size() + " meetup updates · " + group(shown, "trip").size()
-                                + " trip photos · " + group(shown, "recipe").size() + " recipe");
+                                + " trip photos · " + group(shown, "recipe").size()
+                                + (group(shown, "recipe").size() == 1 ? " recipe" : " recipes"));
                         if (!meet.isEmpty()) button("Open meetup posts", () -> detail(meet));
                         button("See all " + shown.size(), () -> detail(shown));
                     } else {
