@@ -1,0 +1,20 @@
+status	how is my device|what is my battery level|check the battery|show my device status|what charge is left|how much power remains|check system health
+volume	set the media volume|change sound level|turn down the volume|raise the volume|set output volume|adjust audio|turn the sound up|lower speaker volume
+create	remember that|write down|make a note|save a note|jot down|note that|record a memo|save this note|keep a note|take a note
+notes	show my notes|what have i saved|list notes|read my notes|what did i write down|open my memos|show my saved notes|find my notes
+dashboard	show the dashboard|my device status and notes in a dashboard|build a dashboard|my dashboard|combine notes and battery in one card|overview of device and notes|dashboard with my saved notes
+balance	show my balance|how much money is left|what is my bank balance|how much cash is available|check my funds|balance at bank abc|remaining money
+withdraw	withdraw dollars|take cash out|make a withdrawal|withdraw from bank abc|get cash out|take out dollars|withdraw money
+replay	review the replay|show local bulletins|catch up on bulletins|read local updates|open the replay|any new bulletins
+yankees	catch me up on the yankees game|what did i miss in baseball|how did the yankees score|summarize the yankees|scoring plays|what happened in the game|baseball highlights
+social	any new posts|catch me up on instagram|what did my friends post|show the meetup photos|updates from the selected accounts|show posts i missed|what did friends share
+score	check the score|show me the score|score lookup|what is the score
+feed	browse the feed|open feed|read the feed|show the whole feed
+resume	resume my game|continue my game|what was i trying to do|pick up my rover game|resume rover|continue the puzzle|where was my rover
+board	show the board|bring back the board|open the rover map|reopen board|display the grid|see the puzzle board|show the map
+hide	hide the board|play here in chat|close the map|switch to chat|hide the grid|put the board away|use chat
+hint	give me a hint|need a clue|help with this puzzle|what should i do next|would the other path work|suggest my next move|rover help
+left	rotate left|turn the rover left|face left|steer left|turn counterclockwise|pivot left
+right	rotate right|turn the rover right|face right|steer right|turn clockwise|pivot right
+forward	move forward one tile|advance one square|drive ahead|go straight|roll forward|take a step forward|move ahead
+retry	retry my last move|try that move again|repeat the previous command|retry the move|replay last move|redo the previous step

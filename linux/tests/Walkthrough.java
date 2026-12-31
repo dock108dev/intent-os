@@ -133,6 +133,33 @@ public final class Walkthrough extends Smoke {
             require(Files.mismatch(Path.of(f), Path.of(f+".before")) == -1, "changed "+f);
         System.out.println("PASS byte-identical notes, pin, reviews, rover and balance");
     }
+    static void privacy() throws Exception {
+        String marker="SYNTHETIC-TRACE-"+"4782";
+        var clipboard=Toolkit.getDefaultToolkit().getSystemClipboard();
+        var format=java.awt.datatransfer.DataFlavor.stringFlavor;
+        ui(()->{
+            clipboard.setContents(new java.awt.datatransfer.StringSelection("baseline"),null);
+            d.input.setText(marker);
+            d.input.selectAll();
+            d.input.copy();
+            d.input.postActionEvent();
+        });
+        waitReply();
+        require("baseline".equals(clipboard.getData(format)),"clipboard changed");
+        expect("Request unavailable");
+        // Inject an invented value as data only, after the persistence assertions.
+        Desktop.save(Path.of("notes"),marker);
+        nav("My notes"); expect(marker);
+        nav("System"); click("Clear saved activity…"); click("Cancel");
+        require(Files.readString(Path.of("notes")).equals(marker),"cancel deleted notes");
+        click("Clear saved activity…"); click("Delete saved activity");
+        for(String name:java.util.List.of("notes","dashboard.txt","rover","reviews")){
+            require(!Files.exists(Path.of(name)) && !Files.exists(Path.of(name+".pending")),"data retained");
+        }
+        nav("My notes"); expect("No notes yet");
+        request(19,"standard","$400.00");
+        System.out.println("PASS clipboard copy, cancellation, logical deletion and retained balance");
+    }
     static void play() throws Exception {
         require("intent".equals(System.getProperty("user.name")),"unexpected user");
         String phase = Files.exists(stage) ? Files.readString(stage) : "first";
@@ -171,6 +198,7 @@ public final class Walkthrough extends Smoke {
             nav("Home"); click("Pinned dashboard"); expect("SSD cleanup"); capture("after-reboot-pin");
             request(10,"standard","No extra move",east); capture("after-reboot-rover");
             request(9,"standard","Docked at C2");
+            privacy();
             Files.writeString(stage,"complete");
             System.out.println("PASS second cold boot and continued operation");
         }

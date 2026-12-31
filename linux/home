@@ -10,11 +10,7 @@ cp="$app/classes:$app/android-json.jar"
 mode=${1:-recording}
 set --
 if [ -f /etc/intent-version ]; then
-    set -- -XX:TieredStopAtLevel=1
-    if [ "${INTENT_DEMO:-}" = 1 ]; then
-        main=os.intent.Walkthrough
-        cp="$cp:/verify"
-    fi
+    set -- -XX:TieredStopAtLevel=1 -XX:+DisableAttachMechanism -XX:-CreateCoredumpOnCrash -XX:ErrorFile=/dev/null
 fi
 exec "$app/jre/bin/java" "$@" -Xmx192m -Dawt.useSystemAAFontSettings=on \
     -cp "$cp" "$main" "$app" "$mode"

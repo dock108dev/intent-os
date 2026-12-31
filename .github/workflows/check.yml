@@ -28,6 +28,13 @@ jobs:
           cargo fmt --manifest-path controller/Cargo.toml --check
           cargo test --locked --manifest-path controller/Cargo.toml
           scripts/build
+      - name: Check VM broker, approval recovery and inherited Linux restrictions
+        if: matrix.api == 28
+        run: |
+          source scripts/env
+          cargo test --locked --manifest-path controller/Cargo.toml --features vm
+          cc -static -Os -Wall -Wextra -Werror -o .cloud/confine linux/vm/confine.c
+          .cloud/confine "$(command -v python3)" linux/tests/confinement.py
       - name: Check synthetic browser sources and local rover
         if: matrix.api == 28
         run: |

@@ -5,7 +5,7 @@ export PATH=/bin LANG=C.UTF-8
 /bin/busybox --install -s /bin
 trap 'echo "SESSION FAILED"; sleep 2; poweroff -f' EXIT
 mount -t tmpfs tmpfs /run
-mount -t tmpfs tmpfs /tmp
+mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp
 mkdir -p /dev/shm
 mount -t tmpfs tmpfs /dev/shm
 mkdir -p /dev/pts /home/intent
@@ -30,10 +30,10 @@ touch "$XAUTHORITY"
 chmod 600 "$XAUTHORITY"
 xauth add :0 . "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 chown 1000:1000 "$XAUTHORITY"
-if [ "$(cat /sys/class/dmi/id/product_serial)" = demo ]; then export INTENT_DEMO=1; fi
-cd /home/intent
+cd /
 xinit /start-home -- /usr/lib/xorg/Xorg :0 vt1 -auth "$XAUTHORITY" -nolisten tcp -s 0 -dpms -extension GLX
 echo "SESSION CLOSED"
+dmesg | awk '/type=1326/ && /syscall=41 / {n++} END {print "AUDIT socket denials observed", n+0}'
 sync
 mount -o remount,ro /
 echo "POWER OFF"

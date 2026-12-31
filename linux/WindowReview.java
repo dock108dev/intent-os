@@ -55,8 +55,9 @@ final class WindowReview {
         });
         String stamp=w.optString("observed").replace("T"," ");
         h.caption(scope()+"   ·   "+stamp);
+        if(!cached) h.caption("Saved synthetic data · Offline, no live updates");
         if(cached) h.text("Cached offline · Read only · No fresh check");
-        else if(writable) h.caption("Complete fixture check"+(view.equals("yankees")?"":"   /   Since 6:30 PM"));
+        else if(writable) h.caption("Complete saved window"+(view.equals("yankees")?"":"   /   Since 6:30 PM"));
         else if(!ReviewStore.complete(w)) {
             h.text(("stale".equals(w.optString("freshness"))?"Stale · ":"")+w.optString("coverage")+"  "+
                     w.optString("reason")+"  "+w.optJSONArray("missing").optString(0));

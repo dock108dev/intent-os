@@ -148,6 +148,7 @@ public final class Desktop {
         main.add(scroll);
         JPanel foot = new JPanel(new BorderLayout(12,0));
         foot.setOpaque(false);
+        if(vm) input.setTransferHandler(new TransferHandler(){});
         input.setFont(font(16,false));
         input.setToolTipText("Type a request from Examples, then press Enter");
         input.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0xb5cccc)),
@@ -253,6 +254,11 @@ public final class Desktop {
         t.setLineWrap(true);
         t.setWrapStyleWord(true);
         t.setEditable(false);
+        if(vm) {
+            t.setTransferHandler(new TransferHandler(){});
+            t.setFocusable(false);
+            t.getCaret().setSelectionVisible(false);
+        }
         t.setOpaque(false);
         t.setForeground(ink);
         t.setFont(font(17,false));
@@ -285,6 +291,16 @@ public final class Desktop {
         input.setText("");
     }
     static boolean live() { return Files.isDirectory(Path.of("/run/casper")) || Files.exists(Path.of("/cdrom/casper")); }
+    void clearActivity() throws Exception {
+        // Keep the ledger separate so deleting a note cannot replenish funds.
+        for(String file:List.of("notes","dashboard.txt","reviews","rover")) {
+            Files.deleteIfExists(Path.of(file+".pending"));
+            Files.deleteIfExists(Path.of(file));
+        }
+        try(var dir=FileChannel.open(Path.of("."),StandardOpenOption.READ)) {dir.force(true);}
+        hidden=false;
+        home();
+    }
     void system() throws Exception {
         if (vm) {
             start("Installed Linux session");
@@ -292,6 +308,13 @@ public final class Desktop {
             text("Intent Home   /   " + Files.readString(Path.of("/etc/intent-version")).strip());
             text(battery());
             text("Audio uses a virtual mixer. All recordings and funds are fictional. Your history stays on the VM disk.");
+            action("Clear saved activity…",()->{
+                start("Clear saved activity?");
+                text("Delete notes, the pinned dashboard, reviews and the rover game from Home. Your fictional balance stays unchanged.");
+                text("This cannot erase disk remnants, screenshots or backup copies.");
+                action("Cancel",this::system);
+                action("Delete saved activity",this::clearActivity);
+            });
             primary("Shut down", () -> frame.dispatchEvent(new java.awt.event.WindowEvent(
                     frame, java.awt.event.WindowEvent.WINDOW_CLOSING)));
             done();
@@ -336,13 +359,26 @@ public final class Desktop {
     void submit() throws Exception {
         if(busy) { stop(); home(); return; }
         String prompt=input.getText().strip();
+        if(prompt.getBytes(UTF_8).length>2048) {
+            start("Request too long");
+            text("Shorten your request to 2048 bytes or less.");
+            done();
+            return;
+        }
         for(String example:prompts) {
             if(example.replaceFirst("[.?!]$","").equalsIgnoreCase(prompt.replaceFirst("[.?!]$",""))) {
                 prompt=example;
                 break;
             }
         }
-        String token = Arrays.asList(prompts).subList(3,12).contains(prompt)?RoverGame.open(game).snapshot():null;
+        // Any paraphrase could become a move. Never create a game just by asking.
+        String token=null;
+        if(game.exists()) {
+            try {token=RoverGame.open(game).snapshot();}
+            catch(IOException invalidGame) {
+                // Reopen and report the error only if the reply needs this game.
+            }
+        }
         input.setText("");
         if(prompt.isEmpty()) { examples(); return; }
         dispatch(new JSONObject().put("op","plan").put("prompt",prompt), token);
@@ -513,7 +549,9 @@ public final class Desktop {
         return "Output level could not be verified.";
     }
     void rover(String cmd,String token) throws Exception {
+        boolean firstMove=!game.exists();
         RoverGame g=cmd.equals("new")?RoverGame.start(game):RoverGame.open(game);
+        if(firstMove && token==null) token=g.snapshot();
         String message="";
         switch(cmd) {
             case "hide" -> hidden=true;

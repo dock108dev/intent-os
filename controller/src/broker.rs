@@ -1,3 +1,4 @@
+mod grounding;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -166,11 +167,22 @@ impl Broker {
     }
 
     pub fn authorize(&mut self, raw: &str) -> Result<Value, String> {
+        self.validate(raw, None)
+    }
+
+    pub fn authorize_local(&mut self, prompt: &str, raw: &str) -> Result<Value, String> {
+        self.validate(raw, Some(prompt))
+    }
+
+    fn validate(&mut self, raw: &str, prompt: Option<&str>) -> Result<Value, String> {
         self.invalidate();
         use Action::*;
         let plan: Plan = serde_json::from_str(raw).map_err(|_| "Invalid capability proposal.")?;
         let steps = &plan.actions[..];
-        // Validate the complete sequence before releasing any effects to Android.
+        if prompt.is_some_and(|text| !grounding::allows(text, steps)) {
+            return Err("Please specify one action and its exact value. Nothing changed.".into());
+        }
+        // Validate the complete sequence before releasing any effects.
         match steps {
             [Review { source }] => return Ok(json!({"review":source})),
             [Rover { command }] => return Ok(json!({"rover":command})),
