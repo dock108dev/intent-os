@@ -1,6 +1,6 @@
 # Install and recover Intent OS in QEMU
 
-Use a **new disposable x86-64 UEFI VM** on a private Linux host. Use synthetic information and invented passphrases only. Read the [candidate record and trust boundaries](SPRINT7.md) before starting. No hardware installation is qualified.
+Use a **new disposable x86-64 UEFI VM** on a private Linux host. Use synthetic information and invented passphrases only. Read the [candidate record and trust boundaries](SPRINT8.md) before starting. No hardware installation is qualified.
 
 ## Install and enroll offline
 
@@ -31,6 +31,10 @@ The launcher refuses reused install names and existing output media. A failed se
 4. For a fresh request you intend to approve, release the entry key, press **A**, release it, then press **Y**. With a three-button mouse, right click to enter, release, right click to review approval, release, then middle click. Enter still cancels before approval. The broker checks the two-minute deadline again before publishing. **L** or **Ctrl+L** ends the session during review. Wait for the locked prompt.
 5. If the reply disappears, **do not repeat the request**. Unlock if needed and press F12. Match the last committed ID, sequence, before and after amounts. Another request for the same amount has a different ID. Cancelling it leaves the earlier receipt intact. Only the latest commit is retained. A missing, older or uncertain receipt cannot establish the outcome. Stop and compare the authenticated report and known checkpoints before any more activity. An unreadable ledger can prevent Home opening.
 
+**If interrupted before Y or the middle click**, stop pressing keys. A private console switch or guard failure ends the decision. Wait for the locked prompt or power-off. After unlocking, check F12 before submitting a fresh request. If F12 opened before Home finished presenting the request, return and enter F12 again. Stop in Home discards an unfinished response. Once the request appears, use Cancel or enter F12 to cancel.
+
+**Use the guest display to pace input.** Wait for the new instruction before pressing a confirmation key. A VM host can queue two presses and deliver them separately after a release. Losing host window focus is invisible to the guest. Explicitly lock before switching away. The guest cannot recall input still waiting on the host. Selected text can remain available to other Home-session clients after cancellation. Keep private data out of Home.
+
 ## Forgotten passphrase
 
 Power off. Attach the matching recovery medium for one boot.
@@ -40,7 +44,7 @@ linux/vm/run recover trial --key-disk .cloud/media/trial.raw
 linux/vm/run boot trial
 ```
 
-After key verification, choose and confirm a replacement. Wait for `RECOVERY COMPLETE` and power-off. The recovery key remains valid. If interrupted during replacement, retry recovery with that key. Verify that the former passphrase fails and the replacement succeeds. Old disk copies retain the earlier key slots. Loss of both unlock methods loses access to this disk. Keep a separate verified backup.
+After key verification, choose and confirm a replacement. Wait for `RECOVERY COMPLETE` and power-off. The recovery key remains valid. If interrupted during replacement, retry recovery with that key. Between removal and publication neither local passphrase may work. Preserve the disk and the separate recovery medium. Never enroll over it. Verify that the former passphrase fails and the replacement succeeds. Old disk copies retain the earlier key slots. Loss of both unlock methods loses access to this disk. Keep a separate verified backup.
 
 <a id="backup-and-independent-restore"></a>
 
@@ -104,13 +108,13 @@ linux/vm/run report replacement --archive .cloud/archives/B.raw \
 | Intended backup unconfirmed | Preserve the disk. Check the pair, key and independent reference, then rerun the comparison. Agreement with a different export still leaves the intended backup unverified. |
 | Recovery required or unreadable profile | Stop. Preserve the media. Restore a verified backup onto another newly enrolled destination. Never reset the ledger. |
 
-The report attaches the disk read-only. It can replay committed filesystem changes on a private RAM copy. Allow 4096 MiB guest RAM. A failed or interrupted check establishes no result. If a medium is missing, run the first command to see disk facts. An invalid pair or reference can leave those facts visible while the launcher reports an incomplete comparison. An absent reference cannot establish identity. The comparison checks exact saved bytes including optional file absence. It cannot prove that an import happened, exclude later work elsewhere or recover deleted history.
+The report attaches the disk read-only. It can replay committed filesystem changes on a private RAM copy. Allow 4096 MiB guest RAM. A failed or interrupted check establishes no result. If the prompt stalls, preserve the stopped disk and restart the same read-only check in a fresh VM process. Never interpret elapsed time as success or failure. If a medium is missing, run the first command to see disk facts. An invalid pair or reference can leave those facts visible while the launcher reports an incomplete comparison. An absent reference cannot establish identity. The comparison checks exact saved bytes including optional file absence. It cannot prove that an import happened, exclude later work elsewhere or recover deleted history.
 
 After a match, use F12 and compare the full receipt with your private record. Reopen the pin and selected posts. At B2 east with one move left, Retry must spend nothing. Forward once should dock at C2. Shut down through System and verify after another disk-only cold boot.
 
 ## Build a candidate from source
 
-Use a fresh checkout of `5cba8f8567468733b3c2181ffe42912c966dc927` for the [ordinary Sprint 7 candidate](SPRINT7.md), with at least 20 GiB free. The build host needs Internet access for upstream downloads. The VM itself runs disconnected.
+Use a fresh checkout of `17e5648a93992902cdac74bc08065eeee0e75e47` for the [ordinary Sprint 8 candidate](SPRINT8.md), with at least 20 GiB free. The build host needs Internet access for upstream downloads. The VM itself runs disconnected.
 
 - Use JDK 21 with the compiler module, Rust 1.88, a C linker, curl, Python 3.12, Playwright 1.62.0 and sandbox-capable Chromium. The [reference setup](../README.md) provides Rust via `scripts/setup` if needed. An existing Cargo toolchain also works.
 - On Debian 13 use libc6-dev for static linking, libfaketime (set `FAKETIME_LIB` to the absolute libfaketime.so.1 path if installed locally), binutils, cpio, gzip, tar, busybox-static, gdisk, grub-common, grub-efi-amd64-bin, dosfstools, mtools, e2fsprogs 1.47.2 with tar input support, squashfs-tools, xorriso, Xvfb and xauth. Use the distribution's standard mke2fs configuration. User-local installations can specify `MKE2FS_CONFIG` and `GRUB_DIR` (the x86_64-efi module directory).
@@ -146,7 +150,7 @@ linux/vm/check proof
 linux/vm/inspect proof --regression
 ```
 
-The checker enrolls with disposable keyboard input, reauthenticates after a deliberate process exit and verifies two disconnected boots. Only this image contains the automated driver, alternate stories, probes, family tracing with strace and Robot tests. Captures and test copies stay inside its encrypted profile. Never use this image for ordinary qualification. Rebuild with plain `linux/vm/image` to return to the ordinary profile.
+The checker enrolls with disposable keyboard input, reauthenticates after a deliberate process exit and verifies two disconnected boots. The checker also locks manually and samples both X selections from a separate client. Only this image contains the automated driver, alternate stories, probes, family tracing with strace and Robot tests. Captures and test copies stay inside its encrypted profile. Never use this image for ordinary qualification. Rebuild with plain `linux/vm/image` to return to the ordinary profile.
 
 Run the complementary checks from the same checkout. Source `scripts/env` first when using the repository toolchain.
 

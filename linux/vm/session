@@ -83,7 +83,8 @@ while true; do
     chown 1000:1003 "$XAUTHORITY"
     chmod 640 "$XAUTHORITY"
     chvt 1
-    xinit /start-home -- /display :0 vt1 -auth "$XAUTHORITY" -nolisten tcp -s 0 -dpms -extension GLX -extension XTEST
+    echo DISPLAY START
+    xinit /start-home -- /display :0 vt1 -auth "$XAUTHORITY" -nolisten tcp -s 0 -dpms -extension GLX -extension XTEST || echo DISPLAY INTERRUPTED
     printf '\033[2J\033[H\033[3J' >/dev/tty3
     echo 1 >/sys/fs/cgroup/customers/cgroup.kill
     rm -f "$XAUTHORITY"

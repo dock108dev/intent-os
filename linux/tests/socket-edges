@@ -1,0 +1,7 @@
+#!/bin/sh
+# Present only on regression media. Bracket the observed guest workload.
+set -eu
+echo "SOCKET CONTROLS $1"
+for uid in 1000 1002; do
+    /usr/bin/setpriv --reuid="$uid" --regid="$uid" --clear-groups --no-new-privs /bin/confine /bin/probe 9</dev/null
+done

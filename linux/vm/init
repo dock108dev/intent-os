@@ -38,6 +38,7 @@ if test -f /installer; then
     sleep 10
     exit 1
 fi
+echo "INITRAMFS uptime $(cut -d' ' -f1 /proc/uptime)"
 for module in /drivers/*.ko; do insmod "$module"; done
 options=rw
 case "$(cat /sys/class/dmi/id/product_serial)" in

@@ -83,9 +83,10 @@ fi
 if [[ ${1:-} == --regression ]]; then
     java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -cp root/intent-os/classes:root/intent-os/json.jar \
         -d root/verify "$src"/../tests/{Smoke,Walkthrough}.java
-    # These two scripts exist only on media built for automated regression.
+    # These scripts exist only on media built for automated regression.
     install base/usr/bin/strace root/usr/bin/
     cc -static -Os -Wall -Wextra -Werror -o root/usr/bin/probe "$src/../tests/probe.c"
+    install "$src/../tests/socket-edges" root/
     install "$src/../tests/driver" root/start-home
     install "$src/start-home" root/supervise
     sed -i '/^cp=/a if [ "${INTENT_DEMO:-}" = 1 ]; then main=os.intent.Walkthrough; cp="$cp:/verify"; fi' root/intent-os/home
@@ -114,6 +115,8 @@ install "$src/session" "$src/vault" "$src/archive" "$src/recovery" "$src/profile
 if [[ $features == regression ]]; then
     # Remove kernel message rate limiting only for the audit comparison.
     sed -i '/^echo 1 >"\$trace\/tracing_on"/i echo 0 >/proc/sys/kernel/printk_ratelimit' root/session
+    sed -i '/^echo 1 >"[$]trace\/tracing_on"/a /socket-edges start
+            /^echo "SESSION CLOSED"/a /socket-edges end' root/session
     # Allow Robot input only for the instrumented walkthrough.
     sed -i 's/ -extension XTEST//;s/^boot|/boot|demo|/;s/^    boot)/    boot|demo)/' root/session
 fi
