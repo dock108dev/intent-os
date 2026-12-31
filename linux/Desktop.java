@@ -413,6 +413,17 @@ public final class Desktop {
             }
         });
     }
+    static void save(Path file,String value) throws IOException {
+        Path tmp=Path.of(file+".pending");
+        Files.deleteIfExists(tmp);
+        Files.writeString(tmp,value,StandardOpenOption.CREATE_NEW,StandardOpenOption.SYNC);
+        Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE);
+        try(var dir=FileChannel.open(Path.of("."),StandardOpenOption.READ)) {dir.force(true);}
+        if(!Files.readString(file).equals(value)) throw new IOException();
+    }
+    static String money(int cents) {
+        return String.format(Locale.ROOT,"$%d.%02d",cents/100,cents%100);
+    }
     void render(JSONObject r,String token) throws Exception {
         if(r.has("review")) throw new IOException();
         if(r.has("window")) { new WindowReview(this,r.getString("view"),r.getJSONObject("window"),false).begin(); return; }
@@ -428,7 +439,8 @@ public final class Desktop {
                     case "device.get_status" -> text(battery());
                     case "device.set_media_volume" -> text(volume(a.getInt("percent")));
                     case "notes.create" -> {
-                        Files.writeString(notes,a.getString("text")+"\n",StandardOpenOption.CREATE,StandardOpenOption.APPEND);
+                        String updated=(Files.exists(notes)?Files.readString(notes):"")+a.getString("text")+"\n";
+                        save(notes,updated);
                         text("Saved locally · "+a.getString("text"));
                     }
                     case "notes.list" -> text(Files.exists(notes)?Files.readString(notes):"No notes yet.");
@@ -438,8 +450,7 @@ public final class Desktop {
                         for(Component c:page.getComponents()) if(c instanceof JTextArea t)
                             snapshot.append("\n").append(t.getText());
                         action("Pin snapshot",()->{
-                            Path tmp=Files.writeString(Path.of("dashboard.pending"),snapshot);
-                            Files.move(tmp,pin,StandardCopyOption.ATOMIC_MOVE);
+                            save(pin,snapshot.toString());
                             home();
                         });
                     }
@@ -450,7 +461,7 @@ public final class Desktop {
             start("Bank ABC · Fictional funds");
             if(r.has("approval")) {
                 JSONObject a=r.getJSONObject("approval");
-                text("Balance $"+a.getInt("balance")/100+". Withdraw $"+a.getInt("cents")/100+" in fictional funds?");
+                text("Balance "+money(a.getInt("balance"))+". Withdraw "+money(a.getInt("cents"))+" in fictional funds?");
                 for(boolean approve:new boolean[]{false,true})
                     action(approve?"Approve withdrawal":"Cancel",()->{
                         start("Saving decision…");
@@ -458,8 +469,8 @@ public final class Desktop {
                     });
                 return;
             } else if(r.has("cancelled")) text("Cancelled. Balance unchanged.");
-            else if(r.has("receipt")) text("Withdrawal saved. Balance $"+r.getJSONObject("receipt").getInt("balance")/100);
-            else text("Balance $"+r.getInt("balance")/100);
+            else if(r.has("receipt")) text("Withdrawal saved. Balance "+money(r.getJSONObject("receipt").getInt("balance")));
+            else text("Balance "+money(r.getInt("balance")));
         }
         done();
     }
@@ -479,7 +490,13 @@ public final class Desktop {
                 var mixer = new ProcessBuilder("/usr/bin/amixer", "-c", "0", "sset",
                         "Master", percent + "%").start();
                 if (mixer.waitFor(4, TimeUnit.SECONDS) && mixer.exitValue() == 0) {
-                    String output = new String(mixer.getInputStream().readAllBytes(), UTF_8);
+                    // Read back from a separate ALSA process, independent of the setter.
+                    var read = new ProcessBuilder("/usr/bin/amixer","-c","0","sget","Master").start();
+                    if (!read.waitFor(4,TimeUnit.SECONDS) || read.exitValue()!=0) {
+                        read.destroyForcibly();
+                        return "Virtual output could not be verified.";
+                    }
+                    String output = new String(read.getInputStream().readAllBytes(), UTF_8);
                     if (output.contains("[" + percent + "%]"))
                         return "Virtual output · " + percent + "%";
                 } else mixer.destroyForcibly();

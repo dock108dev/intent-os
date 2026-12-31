@@ -21,6 +21,7 @@ fn dispatch(broker: &mut Broker, provider: Provider, data: &[u8]) -> Result<Valu
     let request: Request = serde_json::from_slice(data).map_err(|_| "Invalid request.")?;
     match request {
         Request::Plan { prompt } => {
+            broker.invalidate();
             if prompt.trim().is_empty() || prompt.len() > 2048 {
                 return Err("Enter a shorter, nonempty request.".into());
             }

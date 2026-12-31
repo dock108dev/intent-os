@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     fs,
+    io::Write,
+    os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -159,7 +161,12 @@ impl Broker {
         })
     }
 
+    pub fn invalidate(&mut self) {
+        self.pending = None;
+    }
+
     pub fn authorize(&mut self, raw: &str) -> Result<Value, String> {
+        self.invalidate();
         use Action::*;
         let plan: Plan = serde_json::from_str(raw).map_err(|_| "Invalid capability proposal.")?;
         let steps = &plan.actions[..];
@@ -219,7 +226,8 @@ impl Broker {
             .as_ref()
             .filter(|p| p.id == id)
             .ok_or(expired)?;
-        if pending.created.elapsed() > Duration::from_secs(120) {
+        if pending.created.elapsed() >= Duration::from_secs(120) {
+            self.invalidate();
             return Err(expired.into());
         }
         let cents = pending.cents;
@@ -231,11 +239,43 @@ impl Broker {
             .balance
             .checked_sub(cents)
             .ok_or("Insufficient fictional funds.")?;
+        // Keep the integer ledger compatible with existing profiles. Lock the
+        // stable directory inode, since rename replaces the ledger inode.
+        let parent = self
+            .path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let failed = "Ledger update failed. No withdrawal made.";
+        let dir = fs::File::open(parent).map_err(|_| failed)?;
+        // SAFETY: dir owns the open descriptor through commit and readback.
+        if unsafe { libc::flock(dir.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0
+            || Self::open(self.path.clone()).map_err(|_| failed)?.balance != self.balance
+        {
+            return Err("Ledger busy or changed. Reopen Home to check the balance.".into());
+        }
         let tmp = self.path.with_extension("new");
-        fs::write(&tmp, next.to_string())
-            .and_then(|_| fs::rename(tmp, &self.path))
-            .map_err(|_| "Ledger update failed. No withdrawal made.")?;
+        if let Err(e) = fs::remove_file(&tmp) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return Err(failed.into());
+            }
+        }
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+            .map_err(|_| failed)?;
+        file.write_all(next.to_string().as_bytes())
+            .and_then(|_| file.sync_all())
+            .and_then(|_| fs::rename(&tmp, &self.path))
+            .map_err(|_| failed)?;
         self.balance = next;
+        if dir.sync_all().is_err()
+            || Self::open(self.path.clone()).map(|b| b.balance).ok() != Some(next)
+        {
+            return Err("Withdrawal may be saved. Check the balance before retrying.".into());
+        }
         Ok(json!({"receipt":{"id":id,"balance":next,"cents":cents}}))
     }
 }
@@ -273,6 +313,36 @@ mod tests {
         assert!(b.authorize("garbage").is_err());
         assert!(b.pending.is_none());
     }
+    #[test]
+    fn cent_amount_failed_commit_and_stale_second_writer() {
+        let dir = PathBuf::from(format!("target/ledger-test-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("balance.json");
+        let mut a = Broker::open(path.clone()).unwrap();
+        let mut b = Broker::open(path.clone()).unwrap();
+        let ask = |broker: &mut Broker| {
+            let r = broker.authorize(&BANK.replace("10000", "107")).unwrap();
+            assert_eq!(r["approval"]["cents"], 107);
+            r["approval"]["id"].as_str().unwrap().to_owned()
+        };
+        let abandoned = ask(&mut a);
+        assert!(a.authorize("invalid").is_err());
+        assert!(a.decide(&abandoned, true).is_err());
+        let blocked = ask(&mut a);
+        fs::create_dir(dir.join("balance.new")).unwrap();
+        assert!(a.decide(&blocked, true).is_err());
+        assert!(!path.exists());
+        fs::remove_dir(dir.join("balance.new")).unwrap();
+        assert!(a.decide(&blocked, true).is_err());
+        let first = ask(&mut a);
+        let second = ask(&mut b);
+        assert!(b.decide(&first, true).is_err());
+        assert_eq!(a.decide(&first, true).unwrap()["receipt"]["balance"], 49893);
+        assert!(b.decide(&second, true).is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), "49893");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn approval_is_single_use_and_persistent() {
         let path = PathBuf::from(format!("target/ledger-{}", std::process::id()));
