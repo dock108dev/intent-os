@@ -33,3 +33,8 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Local cloud toolchain, state and Rust output
+.cloud/
+target/
+.env

@@ -1,0 +1,237 @@
+use ring::rand::{SecureRandom, SystemRandom};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    fs,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(tag = "name", deny_unknown_fields)]
+enum Action {
+    #[serde(rename = "device.get_status")]
+    Status {},
+    #[serde(rename = "device.set_media_volume")]
+    Volume { percent: u8 },
+    #[serde(rename = "notes.create")]
+    Create { text: String },
+    #[serde(rename = "notes.list")]
+    Notes {},
+    #[serde(rename = "ui.render_card")]
+    Render { view: String },
+    #[serde(rename = "demo_bank.get_balance")]
+    Balance {},
+    #[serde(rename = "demo_bank.withdraw")]
+    Withdraw { cents: u32 },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Plan {
+    actions: Vec<Action>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Request {
+    Plan { prompt: String },
+    Decide { id: String, approve: bool },
+}
+
+pub fn fixture(prompt: &str) -> Result<String, String> {
+    use Action::*;
+    let actions = match prompt {
+        "Show me my battery level and turn media volume down to about 30 percent." => {
+            vec![Status {}, Volume { percent: 30 }]
+        }
+        "Remember that I need to finish the SSD cleanup." => vec![Create {
+            text: "I need to finish the SSD cleanup.".into(),
+        }],
+        "Show my saved notes." => vec![Notes {}],
+        "Show my device status and saved notes in a simple dashboard." => vec![
+            Status {},
+            Notes {},
+            Render {
+                view: "dashboard".into(),
+            },
+        ],
+        "Connect to Bank ABC and make a withdrawal of $100." => {
+            vec![Balance {}, Withdraw { cents: 10000 }]
+        }
+        "Show my balance." => vec![Balance {}],
+        _ => return Err("Fixture mode supports only the prompts in Examples.".into()),
+    };
+    Ok(json!({"actions":actions}).to_string())
+}
+
+struct Pending {
+    id: String,
+    cents: u32,
+    created: Instant,
+}
+
+pub struct Broker {
+    path: PathBuf,
+    balance: u32,
+    pending: Option<Pending>,
+}
+
+impl Broker {
+    pub fn open(path: PathBuf) -> std::io::Result<Self> {
+        let balance = match fs::read(&path) {
+            Ok(data) => serde_json::from_slice(&data)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => 50000,
+            Err(e) => return Err(e),
+        };
+        Ok(Self {
+            path,
+            balance,
+            pending: None,
+        })
+    }
+
+    pub fn authorize(&mut self, raw: &str) -> Result<Value, String> {
+        use Action::*;
+        let plan: Plan = serde_json::from_str(raw).map_err(|_| "Invalid capability proposal.")?;
+        let steps = &plan.actions[..];
+        // Validate the complete sequence before releasing any effects to Android.
+        match steps {
+            [Balance {}] => return Ok(json!({"balance":self.balance})),
+            [Withdraw { cents }] | [Balance {}, Withdraw { cents }] => {
+                if *cents == 0 || *cents > self.balance {
+                    return Err("Invalid amount or insufficient fictional funds.".into());
+                }
+                let mut bytes = [0u8; 16];
+                SystemRandom::new()
+                    .fill(&mut bytes)
+                    .map_err(|_| "Approval unavailable.")?;
+                let id = format!("{:032x}", u128::from_be_bytes(bytes));
+                self.pending = Some(Pending {
+                    id: id.clone(),
+                    cents: *cents,
+                    created: Instant::now(),
+                });
+                return Ok(json!({"approval":{"id":id,"balance":self.balance,"cents":cents}}));
+            }
+            [Status {}, Notes {}, Render { view }] | [Notes {}, Status {}, Render { view }]
+                if view == "dashboard" =>
+            {
+                ()
+            }
+            [Create { text }]
+                if !text.trim().is_empty()
+                    && text.len() <= 512
+                    && !text.contains(char::is_control) =>
+            {
+                ()
+            }
+            _ => {
+                if steps.is_empty() || steps.len() > 3 {
+                    return Err("Unsupported sequence.".into());
+                }
+                let mut used = 0;
+                for step in steps {
+                    let flag = match step {
+                        Status {} => 1,
+                        Notes {} => 2,
+                        Volume { percent: 0..=100 } => 4,
+                        _ => return Err("Unsupported operation or argument.".into()),
+                    };
+                    if flag & used != 0 {
+                        return Err("Repeated operation.".into());
+                    }
+                    used |= flag;
+                }
+            }
+        }
+        Ok(json!({"actions":steps}))
+    }
+
+    pub fn decide(&mut self, id: &str, approve: bool) -> Result<Value, String> {
+        let expired = "Approval expired or already used.";
+        let pending = self
+            .pending
+            .as_ref()
+            .filter(|p| p.id == id)
+            .ok_or(expired)?;
+        if pending.created.elapsed() > Duration::from_secs(120) {
+            return Err(expired.into());
+        }
+        let cents = pending.cents;
+        self.pending = None;
+        if !approve {
+            return Ok(json!({"cancelled":true}));
+        }
+        let next = self
+            .balance
+            .checked_sub(cents)
+            .ok_or("Insufficient fictional funds.")?;
+        let tmp = self.path.with_extension("new");
+        fs::write(&tmp, next.to_string())
+            .and_then(|_| fs::rename(tmp, &self.path))
+            .map_err(|_| "Ledger update failed. No withdrawal made.")?;
+        self.balance = next;
+        Ok(json!({"receipt":{"id":id,"balance":next,"cents":cents}}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const BANK: &str = r#"{"actions":[{"name":"demo_bank.withdraw","cents":10000}]}"#;
+    #[test]
+    fn rejects_entire_unsafe_plan() {
+        let mut b = Broker::open("target/no-ledger".into()).unwrap();
+        for action in [
+            r#"{"name":"shell"}"#,
+            r#"{"name":"device.get_status","cmd":"ls"}"#,
+            r#"{"name":"device.set_media_volume","percent":101}"#,
+            r#"{"name":"demo_bank.withdraw","cents":0}"#,
+            r#"{"name":"demo_bank.withdraw","cents":1,"approve":true}"#,
+            r#"{"name":"demo_bank.withdraw","cents":999999}"#,
+            r#"{"name":"notes.create","text":" "}"#,
+            r#"{"name":"ui.render_card","view":"html"}"#,
+            r#"{"name":"notes.list"},{"name":"notes.list"}"#,
+            r#"{"name":"device.set_media_volume","percent":30},{"name":"demo_bank.withdraw","cents":100}"#,
+        ] {
+            assert!(
+                b.authorize(&format!(r#"{{"actions":[{action}]}}"#))
+                    .is_err(),
+                "{action}"
+            );
+        }
+        assert!(b.authorize("garbage").is_err());
+        assert!(b.pending.is_none());
+    }
+    #[test]
+    fn approval_is_single_use_and_persistent() {
+        let path = PathBuf::from(format!("target/ledger-{}", std::process::id()));
+        let mut b = Broker::open(path.clone()).unwrap();
+        let ask = |b: &mut Broker| {
+            b.authorize(BANK).unwrap()["approval"]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let id = ask(&mut b);
+        assert!(b.decide("bad", true).is_err());
+        assert!(!path.exists());
+        b.decide(&id, false).unwrap();
+        assert!(b.decide(&id, true).is_err());
+        assert_eq!(b.balance, 50000);
+        let stale = ask(&mut b);
+        b.pending.as_mut().unwrap().created -= Duration::from_secs(121);
+        assert!(b.decide(&stale, true).is_err());
+        assert_eq!(b.balance, 50000);
+        let old = ask(&mut b);
+        let id = ask(&mut b);
+        assert!(b.decide(&old, true).is_err());
+        assert_eq!(b.decide(&id, true).unwrap()["receipt"]["balance"], 40000);
+        assert!(b.decide(&id, true).is_err());
+        let mut reopened = Broker::open(path.clone()).unwrap();
+        assert_eq!(reopened.balance, 40000);
+        assert!(reopened.decide(&id, true).is_err());
+        fs::remove_file(path).unwrap();
+    }
+}

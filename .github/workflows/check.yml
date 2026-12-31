@@ -1,0 +1,40 @@
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare pinned tools
+        run: scripts/setup --build-only
+      - name: Check broker and build debug APK
+        run: |
+          source scripts/env
+          cargo fmt --manifest-path controller/Cargo.toml --check
+          cargo test --locked --manifest-path controller/Cargo.toml
+          scripts/build
+      - name: Boot disposable stock Android on the hosted runner
+        run: |
+          scripts/sdk-emulator
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          scripts/emulator start > .cloud/boot.log 2>&1 &
+          scripts/emulator wait || { tail -50 .cloud/boot.log; exit 1; }
+          scripts/install
+      - name: Exercise native UI and headless fixtures
+        run: |
+          scripts/controller fixture &
+          controller_pid=$!
+          trap 'kill "$controller_pid" || true' EXIT
+          scripts/emulator adb shell media volume --stream 3 --set 11 --get
+          scripts/acceptance --fixture
+          scripts/headless 'Show my balance.' | grep -F '$400.00'

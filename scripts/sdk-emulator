@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Official Android SDK archives for Linux x86_64. See https://developer.android.com/studio/terms
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+[[ $(uname -sm) == 'Linux x86_64' ]] || { echo 'Requires Linux x86_64' >&2; exit 1; }
+mkdir -p .cloud/sdk/platforms
+cd .cloud
+
+source ../scripts/sdk-archive
+
+install_archive platform-tools_r37.0.3-linux.zip \
+    214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1 sdk platform-tools 37.0.3
+# 35.2.10 documents software CPU emulation via -accel off. 37.3.10 no longer supports it.
+install_archive emulator-linux_x64-12414864.zip \
+    03f3265250613cd697129f7633ca6f4815dd5ce4c94db845284d1a2a95732aad sdk emulator 35.2.10
+install_archive sys-img/android/x86_64-28_r04.zip \
+    ff6ce81aa1424951a214da5f392f8e12382de46d33c08aeaa5d21caba6a39b62 sdk/system-images/android-28/default x86_64 4
