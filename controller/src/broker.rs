@@ -169,6 +169,7 @@ impl Broker {
         self.pending = None;
     }
 
+    #[cfg(test)]
     pub fn authorize(&mut self, raw: &str) -> Result<Value, String> {
         self.validate(raw, None)
     }

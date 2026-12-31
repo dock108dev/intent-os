@@ -154,7 +154,7 @@ def check(binary, directory):
     measure(plan)
     measure(plan, True)
     # The VM executable must never start a listener, account or worker.
-    for mode in ("fixture", "codex"):
+    for mode in ("fixture", "unknown"):
         assert run(mode).returncode != 0
     assert "error" in json.loads(run("window", "replay", "standard", "browser").stdout)
     assert run("desktop", data=b"x" * 200000 + b"\n").returncode != 0

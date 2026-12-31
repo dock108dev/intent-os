@@ -15,7 +15,67 @@ final class ReviewStore {
 
     JSONObject all() throws IOException, JSONException {
         if (!file.exists()) return new JSONObject();
-        return new JSONObject(new String(Files.readAllBytes(file.toPath()), UTF_8));
+        if (Files.size(file.toPath()) > 1024 * 1024) throw new IOException();
+        JSONObject root = parse(Files.readString(file.toPath(), UTF_8));
+        for (String scope : root.keySet()) {
+            JSONArray parts = new JSONArray(scope, STRICT);
+            require(parts.length() == 3 && parts.toString().equals(scope));
+            for (int i = 0; i < 3; i++) require(!parts.getString(i).isBlank());
+            JSONObject row = root.getJSONObject(scope);
+            for (String field : row.keySet()) {
+                switch (field) {
+                    case "start" -> require(row.get(field) instanceof Boolean);
+                    case "check" -> require(!row.getString(field).isBlank());
+                    case "viewed", "ack" -> {
+                        JSONObject revisions = row.getJSONObject(field);
+                        for (String id : revisions.keySet()) {
+                            require(!id.isBlank());
+                            revision(revisions.get(id));
+                        }
+                    }
+                    case "cache" -> {
+                        JSONObject w = row.getJSONObject(field);
+                        validateCache(w);
+                        require(scope.equals(key(w)) && w.getString("observed").equals(row.getString("check")));
+                    }
+                    default -> throw new JSONException("Unknown review field");
+                }
+            }
+        }
+        return root;
+    }
+
+    private static final JSONParserConfiguration STRICT = new JSONParserConfiguration()
+            .withStrictMode().withMaxNestingDepth(12).withOverwriteDuplicateKey(false);
+
+    static JSONObject parse(String value) {
+        return new JSONObject(value, STRICT);
+    }
+
+    private static void require(boolean valid) {
+        if (!valid) throw new JSONException("Invalid saved review");
+    }
+
+    private static void revision(Object value) {
+        require(value instanceof Integer n && n > 0);
+    }
+
+    private static void validateCache(JSONObject w) {
+        var strings = Set.of("account", "scope", "source", "window", "observed", "summary",
+                "coverage", "freshness", "reason");
+        require(w.length() == strings.size() + 2);
+        for (String name : strings) w.getString(name);
+        require(w.getJSONArray("missing").isEmpty() && complete(w));
+        JSONArray events = w.getJSONArray("events");
+        require(events.length() <= 12);
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject e = events.getJSONObject(i);
+            require(e.length() == 7 && seen.add(e.getString("id")));
+            for (String name : List.of("id", "time", "observed", "kind", "author", "text"))
+                require(!e.getString(name).isBlank());
+            revision(e.get("revision"));
+        }
     }
 
     private static String key(JSONObject window) throws JSONException {

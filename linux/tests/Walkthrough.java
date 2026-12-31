@@ -93,7 +93,7 @@ public final class Walkthrough extends Smoke {
         request(9,"standard",east); request(4,"standard",east); capture("rover");
         click("Rotate left"); expect("No turning"); expect(east);
         request(10,"standard","No extra move",east);
-        // Freeze a chat command, commit the tap before the event thread takes the answer.
+        // Freeze a chat command, commit the click before the event thread takes the answer.
         ui(() -> {d.input.setText(Desktop.prompts[9]); d.input.postActionEvent(); inspect(d.page,"Forward");});
         waitReply(); expect("Board changed"); expect("Docked");
         Robot keys = new Robot();
@@ -106,7 +106,7 @@ public final class Walkthrough extends Smoke {
         Thread.sleep(500);
         expect("3 moves left");
         request(7,"standard","A2 · East"); click("Forward"); expect(east);
-        System.out.println("PASS both orders, stale tap race, illegal turn, retry");
+        System.out.println("PASS both orders, stale click race, illegal turn, retry");
     }
     static void personal() throws Exception {
         request(14,"standard","Battery reading unavailable","Virtual output · 30%"); capture("device");

@@ -423,7 +423,7 @@ public final class Desktop {
             try {
                 requests.write(req.toString()+"\n");
                 requests.flush();
-                JSONObject r=new JSONObject(results.readLine());
+                JSONObject r=ReviewStore.parse(results.readLine());
                 if(r.has("review")) {
                     SwingUtilities.invokeLater(()->{
                         if(id==generation) {start("Checking…");text("Stop cancels this check without changing your review.");}
@@ -434,7 +434,7 @@ public final class Desktop {
                         if(id!=generation) p.getOutputStream().close();
                         String line=p.inputReader(UTF_8).readLine();
                         if(p.waitFor()!=0 || line==null) throw new IOException();
-                        r=new JSONObject(line);
+                        r=ReviewStore.parse(line);
                     } finally {
                         reading=null;
                         p.destroy();

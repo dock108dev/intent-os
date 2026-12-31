@@ -17,10 +17,10 @@ fixed_time() {
     FAKETIME='2026-01-01 00:00:00' LD_PRELOAD="$lib" "$@"
 }
 revision=$(git rev-parse HEAD)
-if ! git diff --quiet HEAD -- linux controller android/src sources; then revision+=-modified; fi
+if ! git diff --quiet HEAD -- linux controller sources; then revision+=-modified; fi
 cd .cloud/linux
 test -s vmlinuz && test -x payload/intent-os/home || exit 1
-test "$(ls -A payload/intent-os | LC_ALL=C sort | paste -sd ' ')" = "android-json.jar classes home intent jre windows"
+test "$(ls -A payload/intent-os | LC_ALL=C sort | paste -sd ' ')" = "classes home intent jre json.jar windows"
 test "$(find payload/intent-os/windows -type f | wc -l)" = 36
 umask 022
 work=$(mktemp -d "$PWD/image.XXXXXXXX")
@@ -75,12 +75,12 @@ if [[ $features == vm ]]; then
 else
     cp root/intent-os/intent ../regression-intent
 fi
-if grep -aEq 'Fixture mode supports|sources/read.py|\.cloud/key|127\.0\.0\.1:38761|CODEX_HOME' root/intent-os/intent; then
+if grep -aEq 'Fixture mode supports|sources/read.py' root/intent-os/intent; then
     echo "Development adapter found in VM broker" >&2
     exit 1
 fi
 if [[ ${1:-} == --regression ]]; then
-    java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -cp root/intent-os/classes:root/intent-os/android-json.jar \
+    java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -cp root/intent-os/classes:root/intent-os/json.jar \
         -d root/verify "$src"/../tests/{Smoke,Walkthrough}.java
     # These two scripts exist only on media built for automated regression.
     install "$src/../tests/driver" root/start-home

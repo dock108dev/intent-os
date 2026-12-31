@@ -10,7 +10,7 @@ Reviewed the vendors’ current public SDK documentation on 2026-12-31. The Spor
 
 - Reconcile [game totals, outs and runners][game] with ordered [plays][play]. Runs are per play. Use game ID and PlayID, sort by PlayNumber and detect content revisions. `Updated` is an Eastern-time database update. It cannot establish when the play occurred or when someone saw it.
 - The delta endpoint covers changes within a lookback. After a gap recheck the full game, including corrections. Missing fields, unexplained score changes or uncertain freshness should produce “Score updated at 9:04 PM. Some plays could not be verified.” Full coverage, correction timing and delivery delay remain unknown.
-- Require written rights for mobile display, descriptions, derived summaries, attribution, territories and any offline storage. Omit branding and media pending separate rights. Pricing, polling limits, permitted retention and termination deadlines are unknown. Before proceeding, check the [MLB API reference][plan] and obtain a quote and written terms. On revocation stop access and withdraw cached displays. Purge data under the agreed deletion rules.
+- Require written rights for laptop display, descriptions, derived summaries, attribution, territories and any offline storage. Omit branding and media pending separate rights. Pricing, polling limits, permitted retention and termination deadlines are unknown. Before proceeding, check the [MLB API reference][plan] and obtain a quote and written terms. On revocation stop access and withdraw cached displays. Purge data under the agreed deletion rules.
 
 ## Instagram · Narrow to participating publishers
 
@@ -22,7 +22,7 @@ Offer a digest only for professional accounts that explicitly opt in. Defer the 
 
 ## What Home can promise
 
-Use “Since 6:30 PM” or local review history for that account and group or game. Acknowledging in Home affects only the displayed revisions on this device. Fresh checks require authorized connectivity. Allow only dated snapshots offline where retention is permitted and access remains valid. Otherwise show unavailable. Keep [offline phone control and local inference](https://github.com/dock108dev/intent-os/issues/4) independent.
+Use “Since 6:30 PM” or local review history for that account and group or game. Acknowledging in Home affects only the displayed revisions on this device. Fresh checks require authorized connectivity. Allow only dated snapshots offline where retention is permitted and access remains valid. Otherwise show unavailable. Keep [offline laptop control and local inference](https://github.com/dock108dev/intent-os/issues/4) independent.
 
 [pbp]: https://github.com/fantasydata/fantasydata-api-csharp/blob/407960724cbfa9ca387e0056a448d77d081abe78/FantasyData.Api.Client/Clients/MLB/MLBv3PlayByPlay.cs#L8-L77
 [scores]: https://github.com/fantasydata/fantasydata-api-csharp/blob/407960724cbfa9ca387e0056a448d77d081abe78/FantasyData.Api.Client/Clients/MLB/MLBv3Scores.cs#L51-L70

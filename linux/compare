@@ -4,7 +4,7 @@ umask 077
 cd "$(dirname "$0")/.."
 app="${INTENT_TEST_APP:-$PWD/.cloud/linux/payload/intent-os}"
 work=$(mktemp -d "$PWD/.cloud/linux/compare.XXXXXXXX")
-cp="$app/classes:$app/android-json.jar:$work"
+cp="$app/classes:$app/json.jar:$work"
 java -m jdk.compiler/com.sun.tools.javac.Main -cp "$cp" -d "$work" linux/tests/{Compare,Smoke}.java
 for id in 12 1 13 2; do
     mkdir "$work/$id"
