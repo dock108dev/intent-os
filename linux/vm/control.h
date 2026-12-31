@@ -67,7 +67,7 @@ static void show(const char *verb) {
     strcpy(request, screen == REVIEW ? reply : "");
     clear_screen();
     check(dprintf(tty, "\033[1;36mINTENT OS    /    SYSTEM REVIEW    /    F12\033[0m\n\n%s\n\n"
-                  "Ctrl+L   Lock now\n%s\n", body, screen == REVIEW ?
+                  "L or Ctrl+L   Lock now\n%s\n", body, screen == REVIEW ?
                   "Enter / Esc / left click   Cancel     A / right click   Review approval" :
                   "Enter / Esc / left click   Back to Home") > 0);
     fprintf(stderr,"SYSTEM REVIEW ready\n");
@@ -78,9 +78,20 @@ static void show(const char *verb) {
 static void control(struct input_event e) {
     if (e.type == EV_SYN && e.code == SYN_DROPPED) _exit(70);
     if (e.type != EV_KEY) return;
-    if (e.code == KEY_LEFTCTRL || e.code == KEY_RIGHTCTRL) ctrl = e.value;
+    // A modifier must never start a blocking broker round trip before L.
+    if (e.code == KEY_LEFTCTRL || e.code == KEY_RIGHTCTRL) {
+        int mask = e.code == KEY_LEFTCTRL ? 1 : 2;
+        if (e.value) ctrl |= mask;
+        else ctrl &= ~mask;
+        return;
+    }
     if (e.value != 1) return;
-    if (ctrl && e.code == KEY_L) { locking = 1; return; }
+    if ((ctrl || screen != HOME) && e.code == KEY_L) {
+        clear_screen();
+        locking = 1;
+        return;
+    }
+    if (ctrl) return;
     if (screen == HOME) {
         if (e.code != KEY_F12 && e.code != BTN_RIGHT) return;
         grab(1);
