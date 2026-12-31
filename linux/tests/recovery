@@ -1,0 +1,47 @@
+#!/bin/sh
+# Contract examples, independent of VM fault tooling or private captures.
+set -eu
+. linux/vm/recovery
+dir=intent/.local/state/intent-os
+temp=$(mktemp -d "$PWD"/.cloud/recovery.XXXXXX)
+trap 'rm -rf "$temp"' EXIT
+cd "$temp"
+for tree in disk pair; do
+    mkdir -p "$tree/$dir" "$tree/ledger"
+    printf 50000 >"$tree/ledger/balance.json"
+done
+expect() { decision | grep -Fq "$1"; }
+eligibility=unused
+comparison=match
+compare_work disk pair
+expect 'separate restore'
+eligibility=used
+expect 'Saved work matches.'
+for comparison in different missing; do
+    expect 'unconfirmed'
+    expect 'agrees with the selected pair only'
+done
+comparison=unavailable
+reason='Invalid key'
+expect 'Invalid key'
+comparison=match
+for item in notes dashboard.txt reviews rover; do
+    echo work >"disk/$dir/$item"
+    compare_work disk pair
+    expect 'Saved work differs'
+    compare_work pair disk
+    expect 'Saved work differs'
+    echo other >"pair/$dir/$item"
+    compare_work disk pair
+    expect 'Saved work differs'
+    cp "disk/$dir/$item" "pair/$dir/$item"
+    compare_work disk pair
+    expect 'Saved work matches.'
+done
+echo 48766 >disk/ledger/balance.json
+echo moved >"pair/$dir/rover"
+compare_work disk pair
+expect 'differs: ledger rover'
+cmp() { return 2; }
+if compare_work disk pair; then exit 1; fi
+echo 'PASS recovery decisions, optional files, changed work and read errors'

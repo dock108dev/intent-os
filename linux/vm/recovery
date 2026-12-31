@@ -1,0 +1,55 @@
+# Sourced only in the offline guest. Both trees are validated private
+# snapshots, never live user paths. A read error is not a difference.
+compare_work() {
+    differences=
+    for entry in ledger/balance.json "$dir/notes" "$dir/dashboard.txt" "$dir/reviews" "$dir/rover"; do
+        case "${entry##*/}" in
+            balance.json) label=ledger ;;
+            dashboard.txt) label=pin ;;
+            reviews) label=reviews ;;
+            *) label=${entry##*/} ;;
+        esac
+        if test -f "$1/$entry" && test -f "$2/$entry"; then
+            if cmp -s "$1/$entry" "$2/$entry"; then continue; else
+                test "$?" = 1 || return 1
+            fi
+        elif test ! -e "$1/$entry" && test ! -e "$2/$entry"; then
+            continue
+        fi
+        differences="$differences $label"
+    done
+}
+
+# Only a verified, independently identified export can support "matches".
+decision() {
+    if test "$eligibility" = unused; then
+        echo 'Unused enrollment. Still eligible.'
+        echo 'Exit. Start a separate restore with a new preview and confirmation.'
+        test "$comparison" != match || echo 'Selected backup matches your reference.'
+    elif test "$comparison" = match; then
+        echo 'Selected backup matches your reference.'
+        if test -z "$differences"; then
+            echo 'Saved work matches. Check the facts below. Do not import again.'
+            echo 'Exit, detach media and continue from disk.'
+        else
+            echo "Saved work differs:$differences"
+            echo 'Preserve both histories. Investigate before continuing.'
+        fi
+    else
+        echo 'Intended backup unconfirmed. Preserve this disk. Do not import.'
+        case "$comparison" in
+            different|missing)
+                if test -z "$differences"; then
+                    echo 'Saved work agrees with the selected pair only.'
+                else
+                    echo "Differences from the selected pair:$differences"
+                fi ;;
+        esac
+    fi
+    case "$comparison" in
+        missing) echo 'Missing reference. Recheck with the separate reference.' ;;
+        different) echo 'Different export. Recheck the pair and independent reference.' ;;
+        unavailable) echo "$reason" ;;
+    esac
+    echo 'Import history and recency unknown.'
+}

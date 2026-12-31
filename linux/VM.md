@@ -1,6 +1,6 @@
 # Install and recover Intent OS in QEMU
 
-Use a **new disposable x86-64 UEFI VM** on a private Linux host. Use synthetic information and invented passphrases only. Read the [candidate record and trust boundaries](SPRINT6.md) before starting. No hardware installation is qualified.
+Use a **new disposable x86-64 UEFI VM** on a private Linux host. Use synthetic information and invented passphrases only. Read the [candidate record and trust boundaries](SPRINT7.md) before starting. No hardware installation is qualified.
 
 ## Install and enroll offline
 
@@ -68,7 +68,7 @@ The directory names illustrate separate media in this private lab. The host can 
 
 ### At the private preview
 
-At the initial locked prompt the guest always mentions Home. Authenticate only in the offline operation you launched. Read the bank balance and last withdrawal, note and pin presence, unseen count across saved review windows and Rover position. The console also shows the full reference. Never rely on a screenshot in Home. No user text from the archive appears here. The review count covers saved revisions only. A missing receipt cannot rule out earlier activity.
+Check that the locked prompt says **Restore preview** before typing a destination passphrase. If it says **Open Home**, power off. Read the bank balance and last withdrawal, note and pin presence, unseen count across saved review windows and Rover position. The console also shows the full reference. Never rely on a screenshot in Home. No user text from the archive appears here. The review count covers saved revisions only. A missing receipt cannot rule out earlier activity.
 
 | Guest result | What to do |
 |---|---|
@@ -82,20 +82,35 @@ At the initial locked prompt the guest always mentions Home. Authenticate only i
 
 This screen uses the keyboard. Enter, Esc or L cancels before Y. Release keys between steps. Two minutes without completing the decision cancels it. Rechecking also has to finish within the deadline. **Y ends the cancellation window.** Keep the VM running. The guest checks the selection and unused profile again before copying. A refusal or cancellation exits the launcher unsuccessfully by design. Wait for `PROFILE SEALED` and exit. A changed input requires a new preview. If confirmation expires during rechecking after Y, no import takes place. The filesystem may already have updated its metadata. Use the detached report to check eligibility before retrying.
 
-### Verify before continuing
+## Check an interrupted restore
 
-After `RESTORE VERIFIED`, sealing and process exit, leave the archive, reference and all keys detached. Authenticate with the destination passphrase. If the result disappears or shutdown fails, **check the report first**. Do not assume failure or submit the action again.
+**Leave Home closed.** Opening it on a fresh enrollment ends restore eligibility. If the final message vanished, or even after `RESTORE VERIFIED`, wait for the VM to exit. Keep the source and all backup media. Do not submit the withdrawal again.
+
+1. Detach everything except the destination disk. Run the first command. Before entering the destination passphrase, look for **Recovery check only** and **Disk only** in the guest. The keyboard report shows the last receipt or its absence, exact cents, note and pin presence, unseen revisions in saved windows, and Rover moves. An absent receipt leaves earlier activity uncertain.
+2. Press **Enter**, **Esc** or **L** to clear, seal and power off. The report also closes after five idle minutes. Wait for exit. Run it again as needed.
+3. To compare with B, use the second command with the intended independent reference. Confirm **Compare with attached backup** in the guest. Keep the recovery disk detached. Wait for the result on the guest screen. The host cannot tell you which work survived.
 
 ```bash
 linux/vm/run report replacement
-linux/vm/run boot replacement
+linux/vm/run report replacement --archive .cloud/archives/B.raw \
+  --archive-key .cloud/media/B.raw --reference .cloud/references/B.raw
 ```
 
-An unused enrollment can retry. If the report shows **Recovery required**, or the profile fails to open, preserve the source and verified backup and restore to another newly enrolled VM. A cut after enrollment is withdrawn can leave that destination unusable. Never reinitialize the ledger. If a report is available, match the last ID, cents, progress, move receipts and saved file digests with the known checkpoint. Stop on disagreement. Use F12 after boot and reopen the pin and selected posts. At B2 east with one move left, Retry must spend nothing. Forward once should dock at C2. Shut down and verify after a cold boot.
+| Guest result | Safe next action |
+|---|---|
+| Unused enrollment | Exit with eligibility intact. Verify the backup choice and start a [separate restore](#back-up-and-compare-a-checkpoint). Review and confirm again. |
+| Saved work matches | Verify receipt and progress. Exit, detach all media and run `linux/vm/run boot replacement`. Continue from disk. Never repeat import. |
+| Saved work differs | Preserve disk, source and backup. Investigate the named categories. Neither history is known to be newer. |
+| Intended backup unconfirmed | Preserve the disk. Check the pair, key and independent reference, then rerun the comparison. Agreement with a different export still leaves the intended backup unverified. |
+| Recovery required or unreadable profile | Stop. Preserve the media. Restore a verified backup onto another newly enrolled destination. Never reset the ledger. |
+
+The report attaches the disk read-only. It can replay committed filesystem changes on a private RAM copy. Allow 4096 MiB guest RAM. A failed or interrupted check establishes no result. If a medium is missing, run the first command to see disk facts. An invalid pair or reference can leave those facts visible while the launcher reports an incomplete comparison. An absent reference cannot establish identity. The comparison checks exact saved bytes including optional file absence. It cannot prove that an import happened, exclude later work elsewhere or recover deleted history.
+
+After a match, use F12 and compare the full receipt with your private record. Reopen the pin and selected posts. At B2 east with one move left, Retry must spend nothing. Forward once should dock at C2. Shut down through System and verify after another disk-only cold boot.
 
 ## Build a candidate from source
 
-Use a fresh checkout of `f39538fd2f4ccbb6fc107dc8f636fcf52ed78413` for the [ordinary Sprint 6 candidate](SPRINT6.md), with at least 20 GiB free. The build host needs Internet access for upstream downloads. The VM itself runs disconnected.
+Use a fresh checkout of `5cba8f8567468733b3c2181ffe42912c966dc927` for the [ordinary Sprint 7 candidate](SPRINT7.md), with at least 20 GiB free. The build host needs Internet access for upstream downloads. The VM itself runs disconnected.
 
 - Use JDK 21 with the compiler module, Rust 1.88, a C linker, curl, Python 3.12, Playwright 1.62.0 and sandbox-capable Chromium. The [reference setup](../README.md) provides Rust via `scripts/setup` if needed. An existing Cargo toolchain also works.
 - On Debian 13 use libc6-dev for static linking, libfaketime (set `FAKETIME_LIB` to the absolute libfaketime.so.1 path if installed locally), binutils, cpio, gzip, tar, busybox-static, gdisk, grub-common, grub-efi-amd64-bin, dosfstools, mtools, e2fsprogs 1.47.2 with tar input support, squashfs-tools, xorriso, Xvfb and xauth. Use the distribution's standard mke2fs configuration. User-local installations can specify `MKE2FS_CONFIG` and `GRUB_DIR` (the x86_64-efi module directory).
@@ -141,6 +156,7 @@ cargo test --locked --manifest-path controller/Cargo.toml
 cargo test --locked --manifest-path controller/Cargo.toml --features vm --target-dir .cloud/linux/vm-target
 cargo build --release --locked --manifest-path controller/Cargo.toml --features vm --target-dir .cloud/linux/vm-target
 python3 -B linux/tests/vm-broker.py .cloud/linux/vm-target/release/intent
+linux/tests/recovery
 scripts/rover
 scripts/sources
 xvfb-run -a linux/test browser

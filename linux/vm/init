@@ -39,6 +39,10 @@ if test -f /installer; then
     exit 1
 fi
 for module in /drivers/*.ko; do insmod "$module"; done
-mount -t ext4 -o rw /dev/vda2 /root
+options=rw
+case "$(cat /sys/class/dmi/id/product_serial)" in
+    report|compare) options=ro,noload ;;
+esac
+mount -t ext4 -o "$options" /dev/vda2 /root
 for fs in proc sys dev; do mount --move "/$fs" "/root/$fs"; done
 exec switch_root /root /session

@@ -61,38 +61,16 @@ head -1 /proc/stat
 mode=$(cat /sys/class/dmi/id/product_serial)
 case "$mode" in
 enroll|recover) /vault "$mode" ;;
-boot|report|backup|restore)
+boot|report|compare|backup|restore)
 while true; do
     /vault unlock "$mode"
     case "$mode" in
-    backup|restore)
+    report|compare|backup|restore)
         /archive "$mode" || {
             printf '\033[2J\033[H\033[3JCompletion unknown. Check a report before continuing.\n' >/dev/tty2
             echo 'SESSION FAILED'
             sleep 4
         }
-        touch /run/shutdown ;;
-    report)
-        # Local authenticated readback. No user content is written to serial.
-        (
-            cd /home
-            printf '\033[2J\033[H\033[3J'
-            echo 'Intent OS    /    Saved state verification'
-            if test -f .unused; then echo 'Unused enrollment. No import.'; fi
-            /profile /home
-            sha256sum ledger/balance.json
-            if test -d intent/.local/state/intent-os; then
-                cd intent/.local/state/intent-os
-                for f in notes dashboard.txt reviews rover; do
-                    if test -f "$f"; then sha256sum "$f"; fi
-                done
-                if test -f rover; then tail -n +2 rover | cut -d ' ' -f2- | tr -cd 'a-z0-9 \n'; fi
-            fi
-            echo 'Closing in 15 seconds.'
-        ) >/dev/tty2
-        echo 'REPORT VERIFIED'
-        sleep 15
-        printf '\033[2J\033[H\033[3J' >/dev/tty2
         touch /run/shutdown ;;
     boot)
     rm -f /home/.unused

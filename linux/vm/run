@@ -31,6 +31,9 @@ vm = Path("vm-" + args.name)
 disk = vm / "disk.raw"
 nvram = vm / "vars.fd"
 install = args.action == "install"
+mode = args.action
+if mode == "report" and (args.archive or args.archive_key or args.reference):
+    mode = "compare"
 # A path may be replaced after preflight. Check and pass the same sealed
 # snapshot to QEMU. The expected hash and host still have to be trusted.
 fds = []
@@ -64,10 +67,10 @@ cmd = ["qemu-system-x86_64", "-no-user-config", "-nodefaults", "-machine", "q35"
        "-accel", "tcg,thread=multi", "-cpu", "max", "-smp", "2", "-m", str(args.memory_mib),
        "-nic", "none", "-no-reboot", "-serial", "stdio", "-device", "VGA",
        "-monitor", f"unix:{run}/monitor,server=on,wait=off",
-       "-smbios", f"type=1,product=Intent-VM,serial={args.action}",
+       "-smbios", f"type=1,product=Intent-VM,serial={mode}",
        "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}/OVMF_CODE_4M.fd",
        "-drive", f"if=pflash,format=raw,file={nvram}",
-       "-drive", f"if=none,id=target,format=raw,file={disk}",
+       "-drive", f"if=none,id=target,format=raw,file={disk}" + (",readonly=on" if args.action == "report" else ""),
        "-device", "virtio-blk-pci,drive=target,serial=INTENT-DISPOSABLE" + (",bootindex=2" if install else ",bootindex=1")]
 if install:
     cmd += ["-drive", f"if=none,id=cd,format=raw,readonly=on,media=cdrom,file=/proc/self/fd/{iso}",
@@ -91,7 +94,7 @@ if args.action in ("enroll", "recover"):
     medium(args.key_disk, "key", "INTENT-NEW-KEY" if new else "INTENT-RECOVERY", 1, new)
 elif args.key_disk:
     parser.error("detach recovery media during normal use")
-if args.action in ("backup", "restore"):
+if mode in ("backup", "restore", "compare"):
     new = args.action == "backup"
     if not args.archive or not args.archive_key or args.archive == args.archive_key:
         parser.error("choose separate --archive and --archive-key paths")
@@ -130,6 +133,9 @@ if args.action in ("enroll", "recover"):
     markers = ["ENROLLMENT COMPLETE" if args.action == "enroll" else "RECOVERY COMPLETE", "POWER OFF"]
 if args.action in ("backup", "restore", "report"):
     markers = [args.action.upper() + " VERIFIED", "POWER OFF"]
+if args.action == "report":
+    if proc.returncode or "PROFILE SEALED" not in report or "REPORT VERIFIED" not in report:
+        raise SystemExit("Check incomplete. Preserve the disk and backup. Follow guest recovery guidance.")
 if "RECOVERY REQUIRED" in report:
     raise SystemExit("Recovery required. Detach media. Check a report or restore to a fresh installation.")
 if args.action in ("backup", "restore"):
@@ -143,3 +149,5 @@ if args.action == "demo":
                    else "PASS second cold boot and continued operation")
 if proc.returncode or "FAILED" in report or any(m not in report for m in markers):
     raise SystemExit("Guest did not confirm success")
+if args.action == "report":
+    print("Read-only check ended. Use the private guest result.")

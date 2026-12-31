@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(dir=vm) as work:
     print("ISO", (vm / "iso.sha256").read_text().split()[0])
     print("Installed", read("/etc/intent-version").decode().strip())
     for path in ["/intent-os/intent", "/intent-os/classes/os/intent/Desktop.class",
-                 "/etc/intent.sha256", "/archive", "/profile",
+                 "/etc/intent.sha256", "/archive", "/recovery", "/profile",
                  "/usr/bin/confine", "/usr/bin/guard", "/vault", "/intent-os/home", "/session", "/start-home"]:
         data = read(path)
         print(hashlib.sha256(data).hexdigest(), path)

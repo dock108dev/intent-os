@@ -30,6 +30,7 @@ jobs:
           cargo run --locked --manifest-path controller/Cargo.toml --example evaluate -- --train >.cloud/retrained.json
           cmp .cloud/retrained.json controller/model/words.json
           python3 -B linux/tests/vm-broker.py .cloud/linux/vm-target/release/intent
+          linux/tests/recovery
           cc -static -Os -Wall -Wextra -Werror -o .cloud/confine linux/vm/confine.c
           cc -static -Os -Wall -Wextra -Werror -o .cloud/guard linux/vm/guard.c
           cc -static -Os -Wall -Wextra -Werror -o .cloud/probe linux/tests/probe.c

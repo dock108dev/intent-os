@@ -66,6 +66,9 @@ peer 1000 '
     test ! -w /home/ledger/balance.json
     test ! -r /dev/input/event0
     test ! -r /dev/vda3
+    test ! -r /dev/tty2
+    test ! -w /dev/tty2
+    test ! -r /run/secret
     test ! -w /dev/tty3
     test ! -w /dev/uinput
     xdpyinfo >/dev/null

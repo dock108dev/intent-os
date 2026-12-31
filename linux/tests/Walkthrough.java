@@ -188,9 +188,11 @@ public final class Walkthrough extends Smoke {
     static void privacy() throws Exception {
         String marker=String.join("-", "SYNTHETIC", "TRACE", "4782");
         var clipboard=Toolkit.getDefaultToolkit().getSystemClipboard();
+        var primary=Toolkit.getDefaultToolkit().getSystemSelection();
         var format=java.awt.datatransfer.DataFlavor.stringFlavor;
         ui(()->{
             clipboard.setContents(new java.awt.datatransfer.StringSelection("baseline"),null);
+            primary.setContents(new java.awt.datatransfer.StringSelection("primary control"),null);
             d.input.setText(marker);
             d.input.selectAll();
             d.input.copy();
@@ -198,6 +200,10 @@ public final class Walkthrough extends Smoke {
         });
         waitReply();
         require("baseline".equals(clipboard.getData(format)),"clipboard changed");
+        var selection=primary.getContents(null);
+        boolean selected=selection!=null && selection.isDataFlavorSupported(format)
+                && marker.equals(selection.getTransferData(format));
+        System.out.println("Primary selection contains synthetic input: "+selected);
         expect("Request unavailable");
         // Inject an invented value as data only, after the persistence assertions.
         Desktop.save(Path.of("notes"),marker);
