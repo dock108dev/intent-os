@@ -1,0 +1,9 @@
+#!/bin/sh
+# A distinct display identity owns only the graphical VT and input/DRM nodes.
+set -eu
+mkdir -p /run/display
+chown 1003:1003 /run/display /dev/tty0 /dev/tty1 /dev/dri/card* /dev/input/event*
+export HOME=/run/display
+exec /usr/bin/setpriv --reuid=1003 --regid=1003 --clear-groups --no-new-privs --bounding-set=-all,+sys_tty_config \
+    --inh-caps=+sys_tty_config --ambient-caps=+sys_tty_config \
+    /usr/lib/xorg/Xorg "$@" -logfile /run/display/Xorg.log -novtswitch

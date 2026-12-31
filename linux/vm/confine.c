@@ -27,11 +27,12 @@ int main(int argc, char **argv) {
         IF_EQ(SYS_io_uring_setup, 0, 1),
         DENY,
         IF_EQ(SYS_socket, 1, 0),
-        IF_EQ(SYS_socketpair, 0, 2),
+        IF_EQ(SYS_socketpair, 0, 4),
         FIELD(args[0]),
-        IF_EQ(AF_UNIX, 0, 1),
-        RETURN(SECCOMP_RET_ALLOW),
-        DENY
+        IF_EQ(AF_UNIX, 1, 0),
+        DENY,
+        RETURN(getuid() == 1002 ? SECCOMP_RET_ERRNO | EPERM : SECCOMP_RET_ALLOW),
+        RETURN(SECCOMP_RET_ALLOW)
     };
     struct sock_fprog program = {sizeof(rules)/sizeof(*rules), rules};
     struct rlimit limit = {0, 0};

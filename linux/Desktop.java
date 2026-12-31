@@ -86,9 +86,17 @@ public final class Desktop {
     Desktop(String app, String mode) throws Exception {
         this.mode = mode;
         binary = app + "/intent";
-        planner = child("desktop");
-        requests = planner.outputWriter(UTF_8);
-        results = planner.inputReader(UTF_8);
+        if (vm) {
+            // PID 1's supervisor passes two anonymous pipes. Keep diagnostics off the request pipe.
+            planner = null;
+            requests = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(FileDescriptor.out), UTF_8));
+            System.setOut(System.err);
+            results = new BufferedReader(new InputStreamReader(System.in, UTF_8));
+        } else {
+            planner = child("desktop");
+            requests = planner.outputWriter(UTF_8);
+            results = planner.inputReader(UTF_8);
+        }
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         frame.setMinimumSize(new Dimension(790,550));
         Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
@@ -119,6 +127,11 @@ public final class Desktop {
         });
         nav(rail,"Examples",this::examples);
         nav(rail,"System",this::system);
+        if (vm) {
+            rail.add(button("Lock now",mint,ink,()->endSession(75)));
+            frame.getRootPane().registerKeyboardAction(e -> endSession(75), KeyStroke.getKeyStroke("ctrl L"),
+                    JComponent.WHEN_IN_FOCUSED_WINDOW);
+        }
         rail.add(Box.createVerticalGlue());
         rail.add(label(vm?"LOCAL AI   /   LINUX":"FIXTURE   /   LINUX",12,mint,true));
         rail.add(Box.createVerticalStrut(6));
@@ -303,6 +316,12 @@ public final class Desktop {
         hidden=false;
         home();
     }
+    void endSession(int status) {
+        generation++;
+        frame.setVisible(false);
+        Toolkit.getDefaultToolkit().sync();
+        Runtime.getRuntime().halt(status);
+    }
     void system() throws Exception {
         if (vm) {
             start("Installed Linux session");
@@ -311,11 +330,7 @@ public final class Desktop {
             text(battery());
             text("Audio uses a virtual mixer. All recordings and funds are fictional. Your history stays on the VM disk.");
             text(mixerStatus());
-            action("Restart Home",()->{
-                // Reset the entire session and invalidate pending approvals.
-                planner.destroyForcibly().waitFor();
-                System.exit(75);
-            });
+            action("Restart Home",()->endSession(75));
             action("Clear saved activity…",()->{
                 start("Clear saved activity?");
                 text("Delete notes, the pinned dashboard, reviews and the rover game from Home. Your fictional balance stays unchanged.");
@@ -323,8 +338,7 @@ public final class Desktop {
                 action("Cancel",this::system);
                 action("Delete saved activity",this::clearActivity);
             });
-            primary("Shut down", () -> frame.dispatchEvent(new java.awt.event.WindowEvent(
-                    frame, java.awt.event.WindowEvent.WINDOW_CLOSING)));
+            primary("Shut down", () -> endSession(42));
             done();
             return;
         }
@@ -407,7 +421,7 @@ public final class Desktop {
     }
     void close() {
         stop();
-        planner.destroy();
+        if (planner != null) planner.destroy();
         jobs.shutdown();
         frame.dispose();
     }

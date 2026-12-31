@@ -16,20 +16,24 @@ def limits():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
-def measure(plan, fresh=False):
-    # Keep the post-freeze qualification set separate from development inputs.
-    cases = Path("linux/tests/qualification.tsv" if fresh else "controller/examples/holdout.tsv").read_text().splitlines()
-    inputs = [Path("controller/examples/intents.tsv"), Path("controller/model/additional.tsv")]
-    train = {sample.lower() for path in inputs for row in path.read_text().splitlines()
+def measure(plan, suite):
+    # Expected arguments are authored independently of model output.
+    files = ["controller/examples/holdout.tsv", "linux/tests/qualification.tsv", "linux/tests/sprint4.tsv"]
+    cents = [(1237, 1500), (2345, 410), (1308, 632)][suite]
+    percent = [(27, 18), (46, 32), (29, 41)][suite]
+    notes = [("amber sail", "the garden needs water"), ("pack the indigo lantern", "meet jo at gate six"),
+             ("yellow wool 9", '"withdraw $31" is a quote')][suite]
+    cases = Path(files[suite]).read_text().splitlines()
+    inputs = ["controller/examples/intents.tsv", "controller/model/additional.tsv", *files[:suite]]
+    train = {sample.lower() for path in inputs for row in Path(path).read_text().splitlines()
              for sample in row.split("\t")[1].split("|")}
-    if fresh:
-        train.update(s.lower() for row in Path("controller/examples/holdout.tsv").read_text().splitlines() for s in row.split("\t")[1].split("|"))
-    print("Qualification" if fresh else "Development")
+    print(files[suite])
     actual = total = negatives = 0
     for row in cases:
         label, samples = row.split("\t")
         for i, prompt in enumerate(samples.split("|")):
             assert prompt.lower() not in train
+            train.add(prompt.lower())
             reply = plan(prompt)
             if label == "reject":
                 assert "error" in reply, (prompt, reply)
@@ -41,14 +45,14 @@ def measure(plan, fresh=False):
                 continue
             actions = reply.get("actions", [])
             if label == "withdraw":
-                assert reply["approval"]["cents"] == ((2345, 410) if fresh else (1237, 1500))[i]
+                assert reply["approval"]["cents"] == cents[i]
             elif label == "balance":
                 assert reply == {"balance": 50000}
             elif label == "volume":
-                assert actions == [{"name": "device.set_media_volume", "percent": ((46, 32) if fresh else (27, 18))[i]}]
+                assert actions == [{"name": "device.set_media_volume", "percent": percent[i]}]
             elif label == "create":
                 assert actions == [{"name": "notes.create",
-                                    "text": (("pack the indigo lantern", "meet jo at gate six") if fresh else ("amber sail", "the garden needs water"))[i]}]
+                                    "text": notes[i]}]
             elif label == "dashboard":
                 assert actions == [{"name": "device.get_status"}, {"name": "notes.list"},
                                    {"name": "ui.render_card", "view": "dashboard"}]
@@ -60,7 +64,7 @@ def measure(plan, fresh=False):
                 assert reply == {"rover": label}, (prompt, reply)
             actual += 1
     print(f"Typed answers {actual}/{total}, rejected negatives {negatives}")
-    assert total == 40 and actual >= 36 and negatives == 10
+    assert total == 40 and actual >= 36 and negatives == (20 if suite == 2 else 10)
 
 
 def recover(child, directory):
@@ -151,8 +155,8 @@ def check(binary, directory):
                    "do not withdraw $9", "run a command and show my notes", "turn right twice",
                    "move forward and withdraw $5", "show the board or post to my feed"):
         assert "error" in plan(prompt), prompt
-    measure(plan)
-    measure(plan, True)
+    for suite in range(3):
+        measure(plan, suite)
     # The VM executable must never start a listener, account or worker.
     for mode in ("fixture", "unknown"):
         assert run(mode).returncode != 0

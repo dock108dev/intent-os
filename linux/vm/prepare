@@ -16,8 +16,9 @@ xorriso -osirrox on -indev upstream.iso -extract /casper/filesystem.squashfs "$w
 unsquashfs -no-xattrs -no-progress -d "$work/base" "$work/root.sq" \
     usr/lib/modules/7.3.4-2-t2-noble 'usr/lib/x86_64-linux-gnu/*.so*' \
     usr/lib/x86_64-linux-gnu/systemd usr/lib/xorg \
-    usr/bin/{xinit,udevadm,amixer,xkbcomp,setpriv,cmp,xdpyinfo,xauth,xset} \
-    usr/lib/udev/rules.d/60-input-id.rules usr/share/{alsa,libinput,X11/xkb,X11/xorg.conf.d/40-libinput.conf,fonts/truetype/dejavu,fontconfig} \
+    usr/bin/{strace,xinit,udevadm,amixer,xkbcomp,setpriv,cmp,xdpyinfo,xauth,xset} \
+    usr/sbin/{cryptsetup,dmsetup,mke2fs,e2fsck} etc/mke2fs.conf \
+    usr/lib/udev/rules.d/{55-dm,60-input-id,95-dm-notify}.rules usr/share/{alsa,libinput,X11/xkb,X11/xorg.conf.d/40-libinput.conf,fonts/truetype/dejavu,fontconfig} \
     usr/lib/locale/C.utf8 etc/fonts etc/os-release usr/lib/os-release usr/lib/systemd/systemd-udevd
 mv "$work/vmlinuz" vmlinuz
 mv "$work/base" base

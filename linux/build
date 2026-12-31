@@ -35,3 +35,4 @@ if [[ -d $L/payload ]]; then
     mv "$L/payload" "$old/"
 fi
 mv "$stage" "$L/payload"
+sha256sum linux/*.java linux/home linux/record.py sources/*.py .cloud/linux/payload/intent-os/json.jar >"$L/home-inputs.sha256"
