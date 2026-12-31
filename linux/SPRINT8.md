@@ -2,6 +2,8 @@
 
 [Tracker #52](https://github.com/dock108dev/intent-os/issues/52) · [Draft #53](https://github.com/dock108dev/intent-os/pull/53) · [Operator guide](VM.md#check-an-interrupted-restore) · [Security #17](https://github.com/dock108dev/intent-os/issues/17)
 
+**Historical record for #53.** See the [follow-up](SPRINT8-FOLLOWUP.md) and [current confirmation steps](VM.md#verify-a-withdrawal-outside-home) for #54. The earlier two-key sequences below no longer approve.
+
 **Keep Home closed after lost restore feedback.** Use the guest recovery check. Preserve the disk and independent evidence. Import requires a new preview and separate confirmation on an eligible disk. The report cannot establish recency, prove the cause of a match or authorize spending.
 
 ## Candidate

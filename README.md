@@ -6,14 +6,14 @@ Intent OS is a Unix operating system for laptops built on Linux. Type a request 
 
 Use a fresh disposable x86-64 UEFI VM and invented data only. The eventual hardware target is a 2018 Intel MacBook Pro with 8 GB RAM and a 256 GB SSD. No hardware installation is qualified. [Sprint 5](linux/SPRINT5.md) requires local enrollment. Keep the recovery medium offline. Use **Lock now** or **Ctrl+L** before leaving the console. Five minutes of inactivity also ends the session and seals the encrypted profile.
 
-**Missing restore confirmation?** [Check the disk before opening Home](linux/VM.md#check-an-interrupted-restore). The [Sprint 8 candidate](linux/SPRINT8.md) compares saved work privately and explains the next safe action. Keep the private comparison reference apart from the backup and its key. A match identifies one export. Later activity may exist.
+**Missing restore confirmation?** [Check the disk before opening Home](linux/VM.md#check-an-interrupted-restore). The [Sprint 8 candidate](linux/SPRINT8-FOLLOWUP.md) compares saved work privately and explains the next safe action. Keep the private comparison reference apart from the backup and its key. A match identifies one export. Later activity may exist.
 
 ## Try Home
 
 - Ask “please jot down pack the indigo lantern”, then “build my dashboard please”. Pin the snapshot and reopen it from Home.
 - Ask for Yankees highlights or recent posts. The dated stories are synthetic. Open the meetup pair, choose Done and ask again for the four remaining posts. Mark caught up applies only to the displayed revisions.
 - Resume the Rover puzzle, rotate right, hide the board and ask to move forward one tile. Reopen at B2 facing east with one move left.
-- Request a fictional withdrawal of $12.34. Press **F12** yourself to compare the request ID, account and amounts on System Review. Enter cancels. A then Y approves once within two minutes. Use F12 again for the last receipt, including after a lost reply.
+- Request a fictional withdrawal of $12.34. Press **F12** yourself to compare the request ID, account and amounts on System Review. Enter cancels. To approve once within two minutes, press A, type the two digits shown on that console, then press Y. Release between presses. Use F12 again for the last receipt, including after a lost reply.
 
 ## Build and check
 

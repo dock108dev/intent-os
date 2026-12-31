@@ -4,6 +4,18 @@ set -eu
 mkdir -p /run/display
 chown 1003:1003 /run/display /dev/tty0 /dev/tty1 /dev/dri/card* /dev/input/event*
 export HOME=/run/display
+# Xorg cannot signal root xinit after dropping privileges. Relay only the
+# fixed display number over a one-shot pipe. xinit still authenticates to X.
+parent=$PPID
+pipe=/run/x-ready.$$
+mkfifo -m 600 "$pipe"
+(
+    if read -r -t 12 -n 2 display && [ "$display" = 0 ]; then
+        kill -USR1 "$parent"
+    fi
+) <"$pipe" &
+exec 3>"$pipe"
+rm -f "$pipe"
 exec /usr/bin/setpriv --reuid=1003 --regid=1003 --clear-groups --no-new-privs --bounding-set=-all,+sys_tty_config \
     --inh-caps=+sys_tty_config --ambient-caps=+sys_tty_config \
-    /usr/lib/xorg/Xorg "$@" -logfile /run/display/Xorg.log -novtswitch
+    /usr/lib/xorg/Xorg "$@" -displayfd 3 -logfile /run/display/Xorg.log -novtswitch

@@ -34,7 +34,13 @@ public final class Desktop {
         paper = new Color(0xf6f8f6), muted = new Color(0x536d72), mint = new Color(0xbdf4d7);
     static final boolean vm = Files.exists(Path.of("/etc/intent-version"));
     final JFrame frame = new JFrame("Intent OS   /   Home");
-    final JTextField input = new JTextField();
+    // Swing's DefaultCaret publishes getSelectedText() directly to X PRIMARY,
+    // bypassing the transfer handler. Keep selection and editing local in the VM.
+    final JTextField input = vm ? new JTextField() {
+        @Override public String getSelectedText() {
+            return getSelectionStart() == getSelectionEnd() ? null : "";
+        }
+    } : new JTextField();
     final JComboBox<String> scene = new JComboBox<>(new String[]{"standard","late","partial",
         "denied","stale","slow","timeout","quiet","correction","newgame","final","switch","empty"});
     final JPanel page = column(paper);
@@ -59,6 +65,7 @@ public final class Desktop {
     }
 
     static void run(String[] args, java.util.function.Consumer<Desktop> opened) throws Exception {
+        if (vm) System.err.println("HOME JVM entered");
         try (var channel = FileChannel.open(Path.of("session.lock"), StandardOpenOption.CREATE,
                 StandardOpenOption.WRITE); var lock = channel.tryLock()) {
             if (lock == null) {
@@ -68,6 +75,7 @@ public final class Desktop {
             var closed = new CountDownLatch(1);
             SwingUtilities.invokeAndWait(() -> {
                 try {
+                    if (vm) System.err.println("HOME UI constructing");
                     Desktop d = new Desktop(args[0], args[1]);
                     opened.accept(d);
                     d.frame.addWindowListener(new java.awt.event.WindowAdapter() {

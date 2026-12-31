@@ -7,14 +7,11 @@ mkdir -p "$L"
 stage=$(mktemp -d "$L/build.XXXXXXXX")
 app="$stage/intent-os"
 mkdir -p "$app"
-fetch() {
-    if ! test -f "$L/$1"; then curl -fsSL --retry 3 -o "$L/$1" "$2"; fi
-    echo "$3  $L/$1" | sha256sum -c -
-}
-fetch jre.tar.gz https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz \
-    18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0
-fetch json.jar https://repo.maven.apache.org/maven2/org/json/json/20261213/json-20261213.jar \
-    a7c05b8479650a14f0cd84efc117682b942d911306960c078f4c4d2cfec31a5c
+linux/fetch "$L/jre.tar.gz" 18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0 \
+    https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz
+jar=org/json/json/20261213/json-20261213.jar
+linux/fetch "$L/json.jar" a7c05b8479650a14f0cd84efc117682b942d911306960c078f4c4d2cfec31a5c \
+    "https://repo.maven.apache.org/maven2/$jar" "https://repo1.maven.org/maven2/$jar"
 cargo build --locked --release --manifest-path controller/Cargo.toml
 install controller/target/release/intent linux/home "$app/"
 install -m644 "$L/json.jar" "$app/"
