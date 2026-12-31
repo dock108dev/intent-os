@@ -6,7 +6,7 @@
 
 ## Which image was tested
 
-Code revision [3a8165a](https://github.com/dock108dev/intent-os/commit/3a8165a00f832044a4111c9d32cda9b7155beec1) on merged [767f59b](https://github.com/dock108dev/intent-os/commit/767f59b8a751d5e882b064ebb1b99b9ab24aee74). The subsequent inspection tool and documentation run outside the image. Use that code revision for matching input identity. The builder records Git HEAD, so a later documentation commit also changes the digest.
+Code revision [3a8165a](https://github.com/dock108dev/intent-os/commit/3a8165a00f832044a4111c9d32cda9b7155beec1) on merged [767f59b](https://github.com/dock108dev/intent-os/commit/767f59b8a751d5e882b064ebb1b99b9ab24aee74). Subsequent inspection, CI changes and documentation run outside the image. Use that code revision for matching input identity. The builder records Git HEAD, so a later documentation commit also changes the digest.
 
 | Artifact | SHA-256 |
 |---|---|
@@ -90,8 +90,11 @@ The VM feature compiles out the Android listener, account planner and external b
 mkdir -p .cloud
 cc -static -Os -Wall -Wextra -Werror -o .cloud/confine linux/vm/confine.c
 .cloud/confine "$(command -v python3)" linux/tests/confinement.py
-cargo test --locked --manifest-path controller/Cargo.toml --features vm
+cargo test --locked --manifest-path controller/Cargo.toml --features vm --target-dir .cloud/linux/vm-target
+python3 -B linux/tests/vm-broker.py .cloud/linux/vm-target/debug/intent
 ```
+
+Run the same Python test with `.cloud/linux/vm-target/release/intent` after building the VM for the packaged executable. The test caps the broker address space at 32 MiB, tries malformed and oversized inputs, and verifies that hostile recording text remains data. This is a broker pressure test. Model memory and failure behavior remain open.
 
 The probe verified local IPC and denied IPv4, IPv6, packet and netlink sockets in parent and child. A separate Xvfb regression under `strace -ff -e trace=socket,connect` during development counted 14 IPv4, four IPv6 and three netlink attempts, all denied. It included the harness, JVMs and desktop helpers. The guest kernel logged four socket denials per ordinary boot and eight then four on regression boots. Counts include runtime probes. They do not imply payload transmission. Rate limiting, log truncation, system processes outside the Home filter and delegation through allowed Unix sockets limit observation. No complete machine-wide egress claim is justified.
 
