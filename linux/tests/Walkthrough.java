@@ -209,6 +209,10 @@ public final class Walkthrough extends Smoke {
         require(peer.waitFor(30,TimeUnit.SECONDS) && peer.exitValue()==0,"display peer");
     }
     static void markers() throws Exception {
+        // The previous action may still own focus (for example a Rover button).
+        // Only a focused text component exercises Swing's PRIMARY export.
+        ui(()->d.input.requestFocusInWindow());
+        for (int i=0; i<50 && !d.input.isFocusOwner(); i++) Thread.sleep(50);
         ui(()->{
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
                     new java.awt.datatransfer.StringSelection(clipboardMarker),null);
