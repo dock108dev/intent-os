@@ -97,23 +97,25 @@ def recover(child, directory):
         assert "error" in ask(p, retry)
         stale = approval(p)
         p.kill()
-    assert not ledger.exists()
+    assert ledger.read_bytes() == b"50000"
     with start() as p:
         assert "error" in ask(p, stale)
         commit = approval(p)
         send(p, commit)
         # Stop after the rename, deliberately losing the receipt.
         deadline = time.monotonic() + 4
-        while not ledger.exists() and time.monotonic() < deadline:
+        while ledger.read_bytes() == b"50000" and time.monotonic() < deadline:
             time.sleep(0.001)
         p.kill()
-    assert ledger.read_bytes() == b"47655"
+    assert json.loads(ledger.read_bytes()) == dict(version=1, sequence=1, id=commit["id"],
+                                                   before=50000, cents=2345, balance=47655)
     with start() as p:
         assert "error" in ask(p, commit)
         assert ask(p, dict(op="plan", prompt="Check my balance")) == {"balance": 47655}
         p.stdin.close()
         assert p.wait(timeout=4) == 0
-    assert ledger.read_bytes() == b"47655"
+    assert json.loads(ledger.read_bytes()) == dict(version=1, sequence=1, id=commit["id"],
+                                                   before=50000, cents=2345, balance=47655)
     print("PASS approval replacement, cancellation, broker death and lost receipt")
 
 
@@ -136,6 +138,13 @@ def check(binary, directory):
     def plan(text):
         return request(json.dumps({"op": "plan", "prompt": text}).encode())
 
+    ledger = directory / "balance.json"
+    assert run("desktop").returncode != 0
+    for broken in (b"", b"50001", b"-1", b"{}", b'{"version":2}', b"x"*513):
+        ledger.write_bytes(broken)
+        assert run("desktop").returncode != 0
+        assert ledger.read_bytes() == broken
+    ledger.write_bytes(b"50000")
     model = directory / "words.json"
     original = Path("controller/model/words.json").read_bytes()
     assert b"Fixture mode supports" not in child.read_bytes()
@@ -144,7 +153,7 @@ def check(binary, directory):
             model.write_bytes(data)
         for prompt in ("Show my balance.", "Save a note: TRACE-MARK", "Withdraw $7"):
             assert "missing or damaged" in plan(prompt)["error"]
-        assert not (directory / "balance.json").exists()
+        assert ledger.read_bytes() == b"50000"
     model.write_bytes(original)
     assert plan("How much cash have I got?") == {"balance": 50000}
     assert "Offline" in plan("Fetch the latest Yankees score")["error"]
@@ -194,7 +203,7 @@ def check(binary, directory):
                   observed=stamp, summary="Park", events=[event])
     path.write_text(json.dumps(window))
     assert read() == {"view": "replay", "window": window}
-    assert not (directory / "balance.json").exists()
+    assert ledger.read_bytes() == b"50000"
     recover(child, directory)
     print("PASS bounded input, isolated adapters, recording failures, hostile text and recovery")
 
