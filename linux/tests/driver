@@ -1,6 +1,44 @@
 #!/bin/sh
 set -eu
 if [ "$(cat /sys/class/dmi/id/product_serial)" != demo ]; then exec /supervise; fi
+# Exercise the real privileged validator on disposable offline inputs only.
+if ! test -e /run/profile-checked; then
+    scratch=$(mktemp -d /run/hostile.XXXXXX)
+    state=$scratch/intent/.local/state/intent-os
+    mkdir -p "$scratch/ledger" "$state"
+    printf 47123 >"$scratch/ledger/balance.json"
+    printf 'synthetic control\n' >"$scratch/outside"
+    cp "$scratch/outside" "$state/notes"
+    /profile "$scratch" | grep -q '(47123 cents)'
+    reject() {
+        if /profile "$scratch" >/dev/null 2>&1; then exit 1; fi
+        test "$(cat "$scratch/outside")" = 'synthetic control'
+    }
+    rm "$state/notes"
+    ln -s "$scratch/outside" "$state/notes"
+    reject
+    rm "$state/notes"
+    ln "$scratch/outside" "$state/notes"
+    reject
+    rm "$state/notes"
+    mkfifo "$state/notes"
+    reject
+    rm "$state/notes"
+    dd if=/dev/zero of="$state/notes" bs=4096 count=257 2>/dev/null
+    reject
+    rm "$state/notes"
+    printf '{' >"$state/reviews"
+    reject
+    rm "$state/reviews"
+    printf 'invalid' >"$state/rover"
+    reject
+    rm "$state/rover"
+    printf '{"version":2}' >"$scratch/ledger/balance.json"
+    reject
+    rm -rf "$scratch"
+    touch /run/profile-checked
+    echo 'PASS legacy cents, links, FIFO, size and malformed review, game and ledger'
+fi
 export INTENT_DEMO=1
 peer() {
     /usr/bin/setpriv --reuid="$1" --regid="$1" --clear-groups --no-new-privs /bin/sh -ec "$2"
@@ -29,7 +67,7 @@ for uid in 1000 1002; do
     /usr/bin/setpriv --reuid="$uid" --regid="$uid" --clear-groups --no-new-privs /bin/confine /bin/probe
 done
 # Restrict tracing to family/type/protocol. Never trace buffers, exec or key entry.
-strace -f -qq -e trace=socket -o /run/families /supervise
+strace --seccomp-bpf -f -qq -e trace=socket -o /run/families /supervise
 grep 'socket(' /run/families || :
 if test -e /run/shutdown; then
     (cd /home/ledger && /intent-os/intent report) | grep -q '(40000 cents)'
