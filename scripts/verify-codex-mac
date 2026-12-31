@@ -1,0 +1,125 @@
+"""Signed-out test only. The recorder and planner share an offline loopback network."""
+import concurrent.futures
+import hashlib
+import json
+from pathlib import Path
+import subprocess as sp
+import sys
+import tempfile
+
+PYTHON = "python@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193"
+RECORDER = r'''
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import hashlib, json
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        p = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        assert self.path == "/v1/responses" and "Authorization" not in self.headers
+        fmt = p["text"]["format"]
+        inputs = p["input"]
+        case = inputs[-1]["content"][-1]["text"]
+        assert case in ("control", "valid", "invalid")
+        schema = json.dumps(fmt["schema"], sort_keys=True).encode()
+        # Store counts and the schema digest only, never raw requests or headers.
+        print(json.dumps(dict(case=case, model=p["model"], direct=len(p.get("tools", [])),
+              nested=sum(len(i.get("tools", [])) for i in inputs),
+              messages=all(i["type"]=="message" for i in inputs),
+              strict=fmt["strict"] and fmt["type"]=="json_schema",
+              schema=hashlib.sha256(schema).hexdigest())), flush=True)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        def emit(event, **data):
+            body = json.dumps(dict(type="response."+event, **data))
+            self.wfile.write(("event: response."+event+"\ndata: "+body+"\n\n").encode())
+        action = {"name":"device.get_status"} if case != "invalid" else {"name":"shell"}
+        msg = dict(type="message", id="msg_test", role="assistant", status="completed",
+                   content=[dict(type="output_text", annotations=[], text=json.dumps({"actions":[action]}))])
+        emit("created", response={"id":"resp_test"})
+        emit("output_item.done", output_index=0, item=msg)
+        emit("completed", response=dict(id="resp_test",status="completed",output=[msg]))
+
+HTTPServer(("127.0.0.1",8476), Handler).serve_forever()
+'''
+
+
+def note(text):
+    print(text, file=sys.stderr, flush=True)
+
+
+def verify(c, state, args):
+    require, docker = c.require, c.docker
+    require(args[0] == "exec" and args[-1] == "-")
+    status = c.run(state, ["login", "status"], persistent=True)
+    require(status.returncode == 1 and status.stderr.strip() == b"Not logged in")
+    require(c.run(state, ["--version"]).stdout.strip() == b"codex-cli 0.180.0")
+    note("Dedicated home signed out. CLI 0.180.0.")
+    for command, flags in [("login", [b"--device-auth", b"status"]),
+                           ("exec", [b"--output-schema", b"--ephemeral", b"--strict-config"])]:
+        help_text = c.run(state, [command, "--help"]).stdout
+        require(all(f in help_text for f in flags))
+    # Never attach the persistent volume to the recorder or the synthetic planner.
+    opts = c.options(state, "none", False)
+    cid = docker("create", *opts, "/bin/codex", "--version").decode()
+    try:
+        cfg = json.loads(docker("inspect", cid))[0]
+        host = cfg["HostConfig"]
+        require(host["ReadonlyRootfs"] and host["NetworkMode"] == "none"
+                and not cfg["Mounts"] and not host["Binds"] and "ALL" in host["CapDrop"]
+                and cfg["Config"]["User"] == "10001:10001"
+                and {s.split("=")[0] for s in cfg["Config"]["Env"]} == {"HOME","CODEX_HOME","PATH"})
+        with tempfile.TemporaryDirectory(dir=c.PRIVATE) as tmp:
+            path = Path(tmp)
+            marker = path / "synthetic-sentinel"
+            marker.write_text("outside")
+            docker("cp", cid + ":/schema.json", str(path / "schema"))
+            require((path / "schema").read_bytes() == c.SCHEMA.read_bytes())
+            docker("cp", cid + ":/work", str(path / "work"))
+            require(not list((path / "work").iterdir()))
+            for target in [marker, "/Users", c.ROOT / "AGENTS.md", "/var/run/docker.sock",
+                           "/bin/sh", "/bin/bash", "/bin/adb", "/usr/bin/adb", "/bin/codex-code-mode-host"]:
+                try:
+                    docker("cp", cid + ":" + str(target), str(path / "absent"))
+                except sp.CalledProcessError as ex:
+                    require(b"could not find" in ex.stderr.lower())
+                else:
+                    raise RuntimeError("Unexpected container path")
+    finally:
+        docker("rm", cid)
+    note("Empty workdir, exact schema. No host tree, marker, Docker socket, shell, ADB or code host.")
+    recorder = docker("run", "-d", "--pull=never", "--platform=linux/amd64", "--network=none",
+                      "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                      "--user=10001:10001", "--memory=128m", "--pids-limit=16",
+                      "--log-driver=local", PYTHON, "python3", "-I", "-u", "-c", RECORDER).decode()
+    try:
+        def turn(case):
+            probe = list(args[:-1])
+            if case == "control":
+                pos = probe.index('model_catalog_json="/catalog.json"')
+                del probe[pos-1:pos+1]
+            probe.extend(["-c", 'model_provider="offline"', "-c",
+                          'model_providers.offline={name="offline",base_url="http://127.0.0.1:8476/v1",'
+                          'wire_api="responses",request_max_retries=0,stream_max_retries=0}', "-"])
+            r = c.run(state, probe, network="container:" + recorder, prompt=case.encode())
+            require(r.returncode == 0)
+            return json.loads(r.stdout)
+        with concurrent.futures.ThreadPoolExecutor(3) as pool:
+            _, valid, invalid = pool.map(turn, ["control", "valid", "invalid"])
+        rows = [json.loads(line) for line in docker("logs", recorder).splitlines()]
+        require(sorted(x["case"] for x in rows) == ["control", "invalid", "valid"])
+        digest = hashlib.sha256(json.dumps(json.loads(c.SCHEMA.read_bytes()), sort_keys=True).encode()).hexdigest()
+        for row in rows:
+            note("{case}: {direct} top-level tools, {nested} nested entries, strict={strict}".format(**row))
+            require(row["model"] == c.MODEL and row["strict"] and row["schema"] == digest)
+            if row["case"] == "control":
+                require(row["nested"] > 0)
+            else:
+                require(row["direct"] == row["nested"] == 0 and row["messages"])
+        print(json.dumps([valid, invalid]))
+    finally:
+        docker("kill", recorder)
+        docker("rm", recorder)

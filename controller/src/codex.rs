@@ -7,6 +7,7 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[cfg(not(target_os = "macos"))]
 const SCHEMA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/codex.schema.json");
 const INSTRUCTIONS: &str = r#"developer_instructions='''
 Plan only for Intent OS. Never use tools, execute code, approve an action or claim it ran.
@@ -22,8 +23,19 @@ unsupported requests return an empty actions array. Pick one of these groups onl
 const UNAVAILABLE: &str = "Isolated Codex runtime unavailable";
 const LOGIN: &str = "Sign in with ChatGPT in the dedicated Intent OS account directory";
 
+#[cfg(target_os = "macos")]
+fn isolated(account: &Path) -> Command {
+    let mut cmd = Command::new("/usr/bin/python3");
+    cmd.env_clear()
+        .arg("-I")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/codex-mac"))
+        .arg(account);
+    cmd
+}
+
 // No host checkout, task home, shell, ADB, or inherited client configuration.
 // The CLI needs network for its own authenticated requests via Cloud's proxy.
+#[cfg(not(target_os = "macos"))]
 fn isolated(account: &Path) -> Command {
     let mut cmd = Command::new("/usr/bin/timeout");
     cmd.env_clear()
@@ -101,19 +113,44 @@ fn planner(account: &Path) -> Command {
         "--output-schema",
         "/schema.json",
     ])
-    .args([
-        "-c",
-        r#"approval_policy="never""#,
+    .args(["-c", r#"approval_policy="never""#]);
+    #[cfg(not(target_os = "macos"))]
+    cmd.args([
         "-c",
         r#"web_search="disabled""#,
-    ])
-    .args([
         "-c",
         "agents.enabled=false",
+    ]);
+    cmd.args(["-c", "project_doc_max_bytes=0"]).args([
         "-c",
-        "project_doc_max_bytes=0",
-    ])
-    .args(["-c", r#"history.persistence="none""#, "-c", INSTRUCTIONS]);
+        r#"history.persistence="none""#,
+        "-c",
+        INSTRUCTIONS,
+    ]);
+    #[cfg(target_os = "macos")]
+    cmd.args([
+        "--model",
+        "gpt-6.3-astra",
+        "-c",
+        r#"model_catalog_json="/catalog.json""#,
+        "--web-search",
+        "disabled",
+        "--no-subagents",
+        "--no-read-memories",
+        "--ignore-rules",
+        "-c",
+        "tools.update_plan.enabled=false",
+        "-c",
+        "tools.experimental_request_user_input.enabled=false",
+        "--disable",
+        "goals",
+        "--disable",
+        "sleep_tool",
+        "--disable",
+        "multi_agent",
+        "--disable",
+        "tool_suggest",
+    ]);
     for feature in [
         "shell_tool",
         "unified_exec",
@@ -197,7 +234,36 @@ mod tests {
             .any(|args| args == ["--sandbox", "read-only"]));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
+    #[ignore = "requires scripts/codex-mac setup and the offline recorder image"]
+    fn verify_mac_runtime() {
+        let account = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join(".cloud/provider/account");
+        let cmd = planner(&account);
+        let args = cmd.get_args().skip_while(|arg| *arg != "exec");
+        let check = isolated(&account)
+            .arg("verify")
+            .args(args)
+            .stderr(Stdio::inherit())
+            .output()
+            .unwrap();
+        assert!(check.status.success());
+        let [valid, invalid]: [serde_json::Value; 2] =
+            serde_json::from_slice(&check.stdout).unwrap();
+        let mut broker = crate::broker::Broker::open("target/no-ledger".into()).unwrap();
+        assert_eq!(
+            broker.authorize(&valid.to_string()).unwrap()["actions"][0]["name"],
+            "device.get_status"
+        );
+        assert!(broker.authorize(&invalid.to_string()).is_err());
+        assert_eq!(check_login(&account), Err(LOGIN.into()));
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
     #[ignore = "requires cloud CLI and bubblewrap, no account needed"]
     fn signed_out_in_isolated_home() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.cloud/provider");
