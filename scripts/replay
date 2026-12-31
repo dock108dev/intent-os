@@ -148,6 +148,10 @@ def sports():
     found = [key for label in nodes for fact, key in facts_to_ids.items() if fact in label]
     timing("Yankees", start, 2, "P1 P2", found)
     shot("inning")
+    leave(nodes)
+    # Drill down separately from the paired measurement.
+    send(GAME)
+    nodes = screen(*facts, *plays, "See the scoring plays")
     tap(nodes, "See the scoring plays")
     nodes = screen("P1 v1", "P2 v1", *plays, MARK)
     shot("plays")
@@ -188,6 +192,9 @@ def social():
     ids = next(s for s in nodes if s.startswith("6 unseen")).split(" · ")[1]
     timing("Selected posts", start, 3, "M1 M2 T1 T2 T3 R1", ids.split())
     shot("posts")
+    leave(nodes)
+    send(SOCIAL)
+    nodes = screen("6 unseen · M1 M2 T1 T2 T3 R1", "Open meetup posts")
     tap(nodes, "Open meetup posts")
     nodes = screen("M1 v1", "M2 v1", "Done")
     shot("meetup")

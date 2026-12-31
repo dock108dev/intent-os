@@ -79,6 +79,8 @@ scripts/headless 'Show my balance.'
 scripts/view --check
 ```
 
+On a clean synthetic API 28 run, `python3 -B sources/walkthrough.py` lays out five sets of named captures with the status and navigation bars excluded. The PR check retains just these fixture panels for seven days. Raw originals, account directories, keys and app data stay outside the artifact.
+
 The source suite includes a broker disconnect and retry. The viewer check covers only the emulator mirror. See [paired tasks](docs/comparison.md), [source decisions](docs/sources.md) and [Sprint 2](https://github.com/dock108dev/intent-os/issues/3). The changed planner and schema require fresh signed-out isolation verification before any separately authorized Mac use. Keep cold offline phone control and inference in [Sprint 3](https://github.com/dock108dev/intent-os/issues/4).
 
 For Android 15 use another fresh disposable environment. Set `export INTENT_API=35` before setup, then boot and install as above. Run `scripts/clearance` to compare the bottom of the composer and controls with the navigation bar and software keyboard. CI runs this separately from the stock API 28 replay.
@@ -86,7 +88,9 @@ For Android 15 use another fresh disposable environment. Set `export INTENT_API=
 After either run, restore the stock launcher confirmed by `cmd package query-activities`, remove only the mapping installed by this demo and stop the disposable emulator. The pinned stock images use Launcher3.
 
 ```bash
-scripts/emulator adb shell cmd package set-home-activity com.android.launcher3/.Launcher
+stock=$(scripts/emulator adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME |
+    tr -d '\r' | awk '/com.android.launcher3\// {print $1}')
+test -n "$stock" && scripts/emulator adb shell cmd package set-home-activity "$stock"
 scripts/emulator adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
 scripts/emulator adb reverse --remove tcp:38761
 scripts/emulator stop

@@ -63,6 +63,18 @@ jobs:
           scripts/emulator adb shell media volume --stream 3 --set 11 --get
           scripts/acceptance --fixture
           scripts/headless 'Show my balance.' | grep -F '$400.00'
+      - name: Prepare synthetic Home walkthrough
+        if: matrix.api == 28 && github.event_name == 'pull_request'
+        run: python3 -B sources/walkthrough.py
+      - name: Retain only the synthetic review panels
+        if: matrix.api == 28 && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-home
+          path: .cloud/walkthrough/*.png
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
       - name: Restore disposable launcher and bridge
         if: always() && hashFiles('.cloud/stock') != ''
         run: |
