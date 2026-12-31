@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def limits():
@@ -15,12 +16,15 @@ def limits():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
-def measure(plan):
-    # Original development set. Validate the actual reply shape and literals.
-    cases = Path("controller/examples/holdout.tsv").read_text().splitlines()
+def measure(plan, fresh=False):
+    # Keep the post-freeze qualification set separate from development inputs.
+    cases = Path("linux/tests/qualification.tsv" if fresh else "controller/examples/holdout.tsv").read_text().splitlines()
     inputs = [Path("controller/examples/intents.tsv"), Path("controller/model/additional.tsv")]
     train = {sample.lower() for path in inputs for row in path.read_text().splitlines()
              for sample in row.split("\t")[1].split("|")}
+    if fresh:
+        train.update(s.lower() for row in Path("controller/examples/holdout.tsv").read_text().splitlines() for s in row.split("\t")[1].split("|"))
+    print("Qualification" if fresh else "Development")
     actual = total = negatives = 0
     for row in cases:
         label, samples = row.split("\t")
@@ -37,14 +41,14 @@ def measure(plan):
                 continue
             actions = reply.get("actions", [])
             if label == "withdraw":
-                assert reply["approval"]["cents"] == (1237, 1500)[i]
+                assert reply["approval"]["cents"] == ((2345, 410) if fresh else (1237, 1500))[i]
             elif label == "balance":
                 assert reply == {"balance": 50000}
             elif label == "volume":
-                assert actions == [{"name": "device.set_media_volume", "percent": (27, 18)[i]}]
+                assert actions == [{"name": "device.set_media_volume", "percent": ((46, 32) if fresh else (27, 18))[i]}]
             elif label == "create":
                 assert actions == [{"name": "notes.create",
-                                    "text": ("amber sail", "the garden needs water")[i]}]
+                                    "text": (("pack the indigo lantern", "meet jo at gate six") if fresh else ("amber sail", "the garden needs water"))[i]}]
             elif label == "dashboard":
                 assert actions == [{"name": "device.get_status"}, {"name": "notes.list"},
                                    {"name": "ui.render_card", "view": "dashboard"}]
@@ -57,6 +61,56 @@ def measure(plan):
             actual += 1
     print(f"Typed answers {actual}/{total}, rejected negatives {negatives}")
     assert total == 40 and actual >= 36 and negatives == 10
+
+
+def recover(child, directory):
+    # Drive the unmodified packaged binary over the same private pipe as Home.
+    ledger = directory / "balance.json"
+    prompt = dict(op="plan", prompt="Please withdraw 23.45 dollars")
+
+    def start():
+        return subprocess.Popen([child, "desktop"], cwd=directory, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, preexec_fn=limits, stderr=subprocess.DEVNULL)
+
+    def send(p, request):
+        p.stdin.write(json.dumps(request).encode() + b"\n")
+        p.stdin.flush()
+
+    def ask(p, request):
+        send(p, request)
+        return json.loads(p.stdout.readline())
+
+    def approval(p):
+        ticket = ask(p, prompt)["approval"]
+        assert ticket["cents"] == 2345
+        return dict(op="decide", id=ticket["id"], approve=True)
+
+    with start() as p:
+        first = approval(p)
+        retry = approval(p)
+        assert first != retry and "error" in ask(p, first)
+        assert ask(p, dict(retry, approve=False)) == {"cancelled": True}
+        assert "error" in ask(p, retry)
+        stale = approval(p)
+        p.kill()
+    assert not ledger.exists()
+    with start() as p:
+        assert "error" in ask(p, stale)
+        commit = approval(p)
+        send(p, commit)
+        # Stop after the rename, deliberately losing the receipt.
+        deadline = time.monotonic() + 4
+        while not ledger.exists() and time.monotonic() < deadline:
+            time.sleep(0.001)
+        p.kill()
+    assert ledger.read_bytes() == b"47655"
+    with start() as p:
+        assert "error" in ask(p, commit)
+        assert ask(p, dict(op="plan", prompt="Check my balance")) == {"balance": 47655}
+        p.stdin.close()
+        assert p.wait(timeout=4) == 0
+    assert ledger.read_bytes() == b"47655"
+    print("PASS approval replacement, cancellation, broker death and lost receipt")
 
 
 def check(binary, directory):
@@ -98,6 +152,7 @@ def check(binary, directory):
                    "move forward and withdraw $5", "show the board or post to my feed"):
         assert "error" in plan(prompt), prompt
     measure(plan)
+    measure(plan, True)
     # The VM executable must never start a listener, account or worker.
     for mode in ("fixture", "codex"):
         assert run(mode).returncode != 0
@@ -136,6 +191,7 @@ def check(binary, directory):
     path.write_text(json.dumps(window))
     assert read() == {"view": "replay", "window": window}
     assert not (directory / "balance.json").exists()
+    recover(child, directory)
     print("PASS bounded input, isolated adapters, recording failures, hostile text and recovery")
 
 

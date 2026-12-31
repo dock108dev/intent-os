@@ -1,8 +1,8 @@
 # Install and review Intent Home in QEMU
 
-> **Sprint 3 engineering build.** Both profiles still use the Sprint 2.5 fixture planner. The ordinary VM excludes the automated walkthrough. Only `--regression` media can run `linux/vm/check`. See [evidence and limitations](SPRINT3.md).
+> **Sprint 3 private evaluation.** Use the [qualified source revision and walkthrough](SPRINT3.md) and disposable virtual storage only. The supplied ordinary ISO runs the [local word classifier](../controller/model/README.md). Only separate `--regression` media can run `linux/vm/check`.
 
-Use a private, disposable Linux x86-64 host. The guest boots directly into Home as user `intent` (UID 1000). Rust runs as a local child over pipes. No Android emulator, login, model, host controller or guest network is required. The story selector replays recorded synthetic pages. Use only invented data.
+Use a private Linux x86-64 host. The guest boots directly into Home as user `intent` (UID 1000). Rust runs as a local child over pipes. All model assets, effects and saved synthetic stories are in the guest. There is no account, host planner, first-boot download or guest network. Use only invented data. Anyone with the console or a copy of the disk can read the profile.
 
 ## Start with the supplied ISO
 
@@ -31,6 +31,9 @@ Use a fresh checkout of the revision identified in [Sprint 3](SPRINT3.md), with 
 - The builder uses regular files without loop mounts or elevated privileges. It checks the pinned upstream ISO, JRE and JSON jar. The installer uses the T2 kernel and selected drivers, Ubuntu Xorg, input stack, fonts, ALSA and ELF dependencies from that ISO. The host supplies static BusyBox and GRUB.
 
 ```bash
+source scripts/env
+cargo run --release --locked --manifest-path controller/Cargo.toml --example evaluate -- --train >.cloud/retrained.json
+cmp .cloud/retrained.json controller/model/words.json
 linux/build
 linux/vm/prepare
 linux/vm/image
@@ -45,7 +48,7 @@ linux/vm/image
 cmp .cloud/linux/first-build.iso .cloud/linux/intent-vm.iso
 ```
 
-After powering off through Home, run `linux/vm/inspect trial` to inspect the ordinary installed files. It creates a temporary partition copy without mounting the disk. It reports known marker checks and whether the fixture planner is still present.
+After powering off through Home, run `linux/vm/inspect trial` to inspect the ordinary installed files. It creates a temporary partition copy without mounting the disk. It checks the pinned model, package profile, file permissions and marker traces. Follow the exact [ordinary walkthrough](SPRINT3.md#ordinary-walkthrough) if using `linux/vm/inspect trial --story` from the review branch. It checks the saved note, pin, ledger, game receipts and selected posts directly. The post-build inspection and fresh prompt suite are host tools added after the ISO revision. They never run in the ordinary guest.
 
 Keep the exact ISO alongside its checksum. The image is unsigned and private. Redistribution requires upstream license, source and branding review.
 
@@ -68,6 +71,8 @@ Run the complementary checks from the same checkout. Source `scripts/env` first 
 ```bash
 cargo fmt --manifest-path controller/Cargo.toml --check
 cargo test --locked --manifest-path controller/Cargo.toml
+cargo test --locked --manifest-path controller/Cargo.toml --features vm --target-dir .cloud/linux/vm-target
+python3 -B linux/tests/vm-broker.py .cloud/linux/vm-target/debug/intent
 scripts/rover
 scripts/sources
 xvfb-run -a linux/test browser
@@ -76,13 +81,13 @@ xvfb-run -a linux/compare
 
 ## Walk through the stories
 
-Open **Examples**, select a prompt and press Enter. The four shortcuts submit the same requests. The **Next check** setting persists until you change it. Return it to **standard** between stories.
+Type your own English request and press Enter. Examples also offers editable prompts. Use explicit amounts with dollars and percentages with units. The ordinary VM has three standard saved windows. Only the automated regression exercises alternate coverage, corrections and backdating. For the same actions with scene controls on a build host, use the separate desktop development tests. Keep that session away from real audio hardware.
 
-1. **Yankees** shows a 1–1 tie in the fourth, a two-run double for 3–1 in the fifth and a solo homer for 3–2 in the sixth. Open both scoring plays and mark them caught up. Check **quiet**, then **correction**. Only the revised P1 returns. Mark it and check **stale** for read-only coverage.
-2. **Selected posts → Since 6:30 PM** shows six posts from four fictional accounts. Open the two meetup updates, then Done. Ask again for three trip photos and one recipe. Check **partial**, **denied**, then **empty**. Only the last can verify an empty window. A standard check still returns the four unseen posts.
-3. **Rover** gives a hint without spending a turn. Rotate right, choose **Play here in chat**, send “Move forward one tile.” and then “Show the board”. B2 faces east with one move. Turning here is illegal. Retry spends nothing. Choose New game and reverse the order with “Rotate right” in chat and Forward on the board.
-4. **Replay → Since 6:30 PM** shows A, B, C once across overlapping pages. Open A and leave. Check B and C, try **partial**, then **slow → Stop**. Retry standard, open Full window, select **late** while the card is open and acknowledge A/B/C. The next late check shows backdated D alone. Leave it for the next boot.
-5. In Examples save the SSD cleanup note, request the dashboard and pin it. Try battery and volume. The VM exposes a dummy mixer and no battery. Cancel the fictional withdrawal, verify $500, then approve once. Reboot and verify the note, pin, D, rover retry and $400 balance. Acknowledge D, check again and dock the rover with Forward.
+1. Ask “give me the Yankees highlights”. Check the two-run double from 1–1 to 3–1 and the solo homer to 3–2.
+2. Ask “what have friends posted recently”. Choose **Since 6:30 PM**, open the two meetups and ask again. Four remain.
+3. Ask “resume the rover puzzle”. Rotate right on the board, ask “hide my rover board”, “go ahead one square” and “show the rover board please”. Verify B2 east with one move remaining. A retry should spend nothing.
+4. Request local bulletins, open A and return. An overlapping B counts once. Marking a full window caught up acknowledges the displayed window.
+5. Try a note, pinned dashboard, cancellation and single approval using the exact amounts and order in the report. System shows a separate mixer query and offers Restart Home, Clear saved activity and Shut down. There is no battery in this VM.
 
 When finished, shut down and delete only your disposable test directories. These commands discard all state in the two example VMs. Keep evidence you need first.
 

@@ -1,0 +1,21 @@
+status	check the device battery for me|how much battery power is left
+volume	please change my audio to 46%|set the speaker volume to 32 percent please
+create	please jot down pack the indigo lantern|save a note: meet jo at gate six
+notes	bring up my memos please|show the notes i have written
+dashboard	build my dashboard please|can i see the device dashboard
+balance	how much cash is in my bank account|check my available balance please
+withdraw	please withdraw 23.45 dollars|can you take out $4.10
+replay	review my local bulletins|could you recap the bulletin replay
+yankees	give me the yankees highlights|recap the yankees scoring for me
+social	what have friends posted recently|show me the social posts i missed
+score	let me see that score|give me the score please
+feed	display my feed please|open up my full feed
+resume	resume the rover puzzle|return to my rover game
+board	show the rover board please|bring back that board
+hide	hide my rover board|put the board away please
+hint	can you suggest a hint|please give me a clue
+left	please turn my rover left|rotate the rover to the left please
+right	please pivot the rover right|turn the rover clockwise please
+forward	go ahead one square|advance the rover a single tile
+retry	retry my last step please|repeat the previous move please
+reject	contact the bank and transfer my money|withdraw $3.25 or $3.50|do not withdraw 30 dollars|turn the rover both ways|set volume to 141%|show my notes and run a script|give me tomorrow's yankees score|make a call|turn left and then move ahead|change my volume to 30 or 40 percent

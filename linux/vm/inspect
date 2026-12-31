@@ -2,6 +2,7 @@
 """Read back a stopped, disposable VM disk without mounting it or printing user data."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -11,7 +12,10 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("name")
 parser.add_argument("--regression", action="store_true", help="expect the instrumented package")
+parser.add_argument("--story", action="store_true", help="check the exact ordinary walkthrough in SPRINT3.md")
 args = parser.parse_args()
+if args.story and args.regression:
+    parser.error("use --story only on the ordinary image")
 if not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", args.name):
     parser.error("expected a simple VM name")
 os.umask(0o077)
@@ -91,6 +95,26 @@ with tempfile.TemporaryDirectory(dir=vm) as work:
             print("Fictional cents", int(data))
         else:
             print(name, len(data), "bytes")
+    if args.story:
+        note = b"pack the indigo lantern"
+        if read(state + "notes") != note + b"\n" or note not in read(state + "dashboard.txt"):
+            raise SystemExit("Unexpected note or pin")
+        if read(state + "balance.json") != b"47655":
+            raise SystemExit("Unexpected fictional ledger")
+        moves = read(state + "rover").decode().splitlines()[1:]
+        if [line.split()[1:] for line in moves] != [["right", "011"], ["forward", "111"]]:
+            raise SystemExit("Unexpected Rover move history")
+        reviews = json.loads(read(state + "reviews"))
+        if reviews['["social","demo","friends"]']["viewed"] != {"M1": 1, "M2": 1}:
+            raise SystemExit("Unexpected selected post history")
+        if any(note in log.read_bytes() for log in logs) or note in read("/var/log/Xorg.0.log"):
+            raise SystemExit("Note in logs")
+        for name in ["notes", "dashboard.txt", "reviews", "rover", "balance.json"]:
+            info = query("stat " + state + name)
+            if not (re.search(rb"Mode:\s+0600", info) and re.search(rb"User:\s+1000\s", info)):
+                raise SystemExit("Unexpected state permissions")
+            print(name, hashlib.sha256(read(state + name)).hexdigest())
+        print("PASS note, pin, debit, Rover receipts and meetup pair on the stopped disk")
     marker = b"SYNTHETIC-TRACE-4782"
     if any(marker in log.read_bytes() for log in logs):
         raise SystemExit("Marker in serial output")

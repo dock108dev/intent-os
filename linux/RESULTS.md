@@ -1,5 +1,7 @@
 # Installed Home · Sprint 2.5
 
+> Historical fixture baseline. See [Sprint 3](SPRINT3.md) for the offline model, ordinary installation and separate regression results.
+
 [Reproduce in QEMU](VM.md) · [Tracker #14](https://github.com/dock108dev/intent-os/issues/14) · [Draft #22](https://github.com/dock108dev/intent-os/pull/22)
 
 ## Candidate

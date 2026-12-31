@@ -1,43 +1,70 @@
-# Sprint 3 · Linux engineering checkpoint
+# Sprint 3 · Offline Linux qualification
 
-[Owner decision](https://github.com/dock108dev/intent-os/issues/4#issuecomment-8245576224) · [Draft #23](https://github.com/dock108dev/intent-os/pull/23) · [Install in QEMU](VM.md)
+[Tracker and decision record](https://github.com/dock108dev/intent-os/issues/4) · [Draft #23](https://github.com/dock108dev/intent-os/pull/23) · [Install](VM.md) · [Model](../controller/model/README.md)
 
-**Offline language acceptance is blocked.** Mike’s decision on model, budgets and trust boundary is pending. This checkpoint includes two private **fixture** builds, a build-host inference comparison and independent readbacks. Neither ISO contains a trained model. Never use these images with private information or on physical storage.
+**Ready for Mike’s review within the approved synthetic-only VM boundary.** A new profile reached Home on a disconnected disk, handled typed paraphrases and preserved five files across a session restart and second cold boot. The classifier supports a small English vocabulary. The guest has automatic entry, root Xorg and recoverable plaintext. Keep the ISO and evidence private. No physical Mac, real account, battery, private data or connected integration was tested.
 
-## Which image was tested
+## Identity and reproduction
 
-Code revision [3a8165a](https://github.com/dock108dev/intent-os/commit/3a8165a00f832044a4111c9d32cda9b7155beec1) on merged [767f59b](https://github.com/dock108dev/intent-os/commit/767f59b8a751d5e882b064ebb1b99b9ab24aee74). Subsequent inspection, CI changes and documentation run outside the image. Use that code revision for matching input identity. The builder records Git HEAD, so a later documentation commit also changes the digest.
+Build [793967cc4570be09dbe6a740d077f45166761872](https://github.com/dock108dev/intent-os/commit/793967cc4570be09dbe6a740d077f45166761872) on merged 767f59b. [Source CI](https://github.com/dock108dev/intent-os/actions/runs/52919570437) passed for Android 28 and 35. The subsequent report, CI checks and host inspection tools are outside both images. Use the exact source commit to rebuild because the builder embeds HEAD. Follow [VM.md](VM.md) with the review branch for the post-build tests.
 
 | Artifact | SHA-256 |
 |---|---|
-| Ordinary VM, 328654848 bytes | `ebe8653f630076fccf0e57c3ee182fe560f5cbfb0ce14b95b32a9dc0b8938584` |
-| Regression VM with test driver | `626499c7d0da779f16e002a4f38553aac134216112ec4685ba847488db53ae30` |
-| Installed VM Rust executable, both profiles | `71dffe2bd846d72e795491c4c11e4c28125946c3676a0e9dee294143f315de70` |
-| Installed Desktop.class, both profiles | `6c0c8b8b7c1463589e10685f788a180d6feb4d79518feb5771366cbd4093064c` |
-| Installed socket filter | `f7170182703c0c893440a035425f9e1dfa8b3d9e8b2736e978a82913bac1dbf7` |
+| Ordinary ISO, 328654848 bytes | `7414e93b4cd34ac64cf93b259f8157085f87aee21db6bf5e8cc98c9e108cf80d` |
+| Regression ISO, separate driver | `16bba7d41b9135a43a278d9ad8cc101dd1f18035dbb50f23055c4c0fbdd38a62` |
+| Ordinary installed broker | `d4423a7dacb8a26bdd2a1e89387bfc4fca8ec16b83a16a97db81a6e040b1f2f2` |
+| Regression broker with alternate windows | `fc88ec52493853c5db04c1420a0f9ffb7c924c2e5c4c5b80b64d9544805975b8` |
+| Desktop.class, both | `11839e847b8988f62e53de3cb8cbe63c660ad59882e269e770ff2b9e5ffb5901` |
+| Word weights, 11917 bytes, both | `415d66726ad93b9b06c12500a7c2c3ea4a1f929dd347386058095e722083e9dc` |
+| Socket filter, both | `f7170182703c0c893440a035425f9e1dfa8b3d9e8b2736e978a82913bac1dbf7` |
 
-Two ordinary ISO assemblies with the same payload and tools matched with `cmp`. Another machine, fresh dependency resolution and an independent rebuild of all inputs remain unverified. The original T2 Ubuntu image, JRE and JSON jar passed the repository checksums. The local Debian tools came from a verified trixie archive index. The boot media have no authenticated boot chain. Keep checksums and media private.
+Two ordinary ISO assemblies matched with cmp on one host using the same freshly generated application payload, verified upstream inputs and cached OS extraction. Re-training with both debug and release trainers matched the packaged asset exactly. No independent cross-host reproducibility claim. The unsigned checksums assume a trusted source and build host.
 
-Debian 13 host, four-CPU quota, 16 GiB RAM, QEMU 10.0.13, no KVM. Each fresh x86-64 q35 guest used two max vCPUs, multithreaded TCG, 4096 MiB, standard VGA, private OVMF 4M variables and one new 1 GiB file-backed virtio disk. No NIC, shared folder, guest agent, forwarded port or account. Only installation attached the read-only CD. Host interaction used the private virtual console, serial output and stopped disk copies. Installation checked the full blank target and compared written extents.
+Debian 13 host, four-CPU quota, 16 GiB RAM, QEMU 10.0.13, no KVM. Each x86-64 q35 guest used two max vCPUs, multithreaded TCG, 4096 MiB, no swap, VGA, private OVMF 4M variables and one new 1 GiB file-backed virtio disk. No NIC, shared folder, guest agent, clipboard integration, forwarded port or account service. The installer verified every target byte was zero, compared written extents and powered off. Only that process had a CD. A fresh QEMU process started each disk boot. Guest root was /dev/vda2 on Ubuntu 24.04 with kernel 7.3.4-2-t2-noble.
 
-| Elapsed time in seconds | Install through exit | Cold boot to Home | Second cold boot |
+## Measurements
+
+Times in seconds from QEMU launch through exit for install and through painted Home for boot. The merged baseline was rebuilt and tested before implementation. Host load varied, including concurrent builds and VMs. TCG translates instructions and the VM uses software drawing.
+
+| Profile | Install | First boot | Second boot |
 |---|---:|---:|---:|
-| Rebuilt merged baseline, scripted | 39.92 | 29.40 | 25.88 |
-| Ordinary | 32.94 | 24.63 | 21.57 |
-| Regression | 42.44 | 22.13 | 23.90 |
+| Merged fixture baseline, scripted | 39.92 | 29.40 | 25.88 |
+| Ordinary local inference | 40.43 | 33.58 | 30.85 |
+| Separate regression | 40.98 | 35.63 | 31.85 |
 
-Timers start at QEMU launch. Home reports after the frame paints. The regression composer separately reported readiness at 22.32 and 24.15 s. Some runs shared host resources with builds or another VM. TCG translates CPU instructions. These measurements cannot predict Mac performance or isolate the cost of any change.
+| Ordinary guest metric | First boot including restart | Second boot |
+|---|---:|---:|
+| Model verification and load | 17.620 ms, restart 7.912 ms | 16.997 ms |
+| Planning first / subsequent median | 7.280 / 0.430 ms | 6.667 / 0.459 ms |
+| Visible first / subsequent median | 486 / 209 ms | 609 / 153 ms |
+| Slowest visible response | 800 ms | 791 ms |
+| Broker high water observed on requests | 2384 KiB | 2436 KiB |
+| Sampled guest peak | 357688 KiB | 338704 KiB |
+| Guest CPU busy, including startup and reading time | 25.1% | 32.8% |
+| Root used / available | 205976 / 674416 KiB | 206100 / 674292 KiB |
 
-### Ordinary walkthrough
+Home times cover dispatch through Swing paint and toolkit sync, excluding typing and reading. Boot one had 24 proposals and two decision responses. Boot two had nine proposals. The first boot includes a 12.13 s supervisor recovery between exit and ready. On the native host the same release broker took 247 µs to load, 2.36 ms through the first balance response including process creation, then 42.5 µs median and 76.7 µs p95 over 100 repeated pipe exchanges without the UI.
 
-1. Install and boot using [VM.md](VM.md). Verify the Home rail says **Fixture**. The clean profile has no saved note or pin. The stopped image inspection confirmed no test directory, demo launcher, Android key path in the broker, browser worker marker or Xorg wrapper.
-2. Type “how much cash have I got”. Home replies that fixture mode supports only Examples. “show my balance” displays $500.00. This is a failed paraphrase check.
-3. Type “remember that i need to finish the ssd cleanup.” Home matches the example and saves its canonical text. Open System to see the build identity. Shut down. The ordinary disk had a 34-byte note and no balance file, pin, reviews or rover. Default funds are implicit until the first debit.
-4. Boot again. “show my saved notes” shows the SSD cleanup note. Shut down. Both boots used distinct boot IDs. The note matched the expected 34 bytes including newline using `debugfs`. A private offline partition copy and its restored copy matched byte for byte. The restored copy also yielded the expected note. No restored-system boot was attempted.
+Guest memory is MemTotal minus MemAvailable sampled roughly once a second. Brief spikes may be missed. Broker VmHWM excludes the JVM and other children. The instrumented regression captured 308 MiB after three seconds idle and 376 MiB after activity, with a sampled peak of 383 MiB. Busy ticks over total from /proc/stat, excluding idle and I/O wait, gave 13.0% idle and 66.6% during 49.64 seconds of scripted activity including screenshots.
 
-### Separate automated regression
+**Budget check.** All observed Home starts ≤60 s, model starts ≤2 s, first responses ≤5 s and warm medians ≤2 s. The asset is under 2 MiB, observed planner RSS under 64 MiB, guest activity under 1 GiB, sampled peaks under 2 GiB and free disk above 200 MiB. The small VM workload leaves room on an 8 GB machine by capacity. Mac boot, drivers, desktop load, energy use and hardware responsiveness remain unknown.
 
-`linux/vm/check` ran both boots on `--regression` media and recovered the JVM after abrupt exit. The first boot used 321 MiB idle and 381 MiB at the end of activity, calculated from MemTotal minus MemAvailable. Active CPU was about 61% of both vCPUs combined from /proc/stat deltas, including software rendering and screenshots. The ordinary root used 206004 KiB with 674388 KiB available. Among 40 timed **fixture** replies, the first took 785 ms, the remaining median was 487 ms and the slowest took 2146 ms. This includes restart requests. No continuous peak memory or guest inference measurements are available.
+## Ordinary walkthrough
+
+Use a fresh `linux/vm/run install trial`, then `linux/vm/run boot trial`. The demonstration used the virtual keyboard, pointer and framebuffer via a private QEMU console. No guest shell, injected test class, external planner or automated regression driver participated. Stopped-disk inspection used copies with debugfs. This is independent effect verification by the implementer. A second human evaluator has yet to sign off.
+
+1. At **Word model · Offline**, type “please jot down pack the indigo lantern”, then “build my dashboard please”. Pin the snapshot. Ask “set the speaker volume to 32 percent please”. System runs a separate amixer query and showed 32%. The battery was unavailable.
+2. Ask “please withdraw 23.45 dollars”. Cancel and ask “check my available balance please”. Observe $500.00. “do not withdraw 30 dollars” was refused. Ask for the original amount again, approve once and verify $476.55.
+3. “fetch the latest yankees score” explained the offline limit. “give me the yankees highlights” showed the two scoring plays in saved data. “what have friends posted recently” opened the start choice. Resume the rover puzzle. Rotate right on the board, then ask “hide my rover board”, “go ahead one square” and “show the rover board please”. Observe B2 east with one move left.
+4. Ask for the posts again. Select **Since 6:30 PM**. Open the two meetup updates, then request the posts again. Three trip photos and a recipe remain.
+5. Ask “can you take out $4.10”. Leave it unapproved and choose **System → Restart Home**. This kills the broker and exits the JVM. Check cash, notes and “retry my last step please”. The balance stayed $476.55, the note and pin remained, and retry spent no move. Leave “withdraw 9 dollars” unapproved. Shut down via System.
+6. Run `linux/vm/inspect trial --story` and retain its hashes. Boot the same disk again. “how much cash have i got?” now yielded $476.55. “bring up my memos please” showed the note. “bring back that board” restored B2 east, an illegal clockwise turn spent nothing, and four posts remained. “please change my audio to 46%” and System both showed 46%. An ambiguous two-amount withdrawal and software installation were refused. The final balance stayed $476.55. Shut down and repeat the inspection.
+
+Distinct boot IDs began 0860f608 and ce5ee70e. The 24-byte note including newline, 85-byte pin, 2140-byte review store, 210-byte Rover receipts and five-byte ledger matched byte for byte between shutdowns. Independent reads showed 47655 cents, M1/M2 viewed once and exactly right then forward. Each state file had mode 0600. The installed broker and weights matched the build output. A copied and restored partition also matched and disclosed the note. No backup service or restored boot was tested.
+
+## Separate automated regression
+
+The instrumented image ran `linux/vm/check` through two disk boots and a forced JVM halt with incomplete staging files. The broker uses the same learned model with additional synthetic coverage controls. The automated suite recovered 19 screenshots and checked the installed executable and Home class. Neither this image nor the older fixture baseline supplies ordinary acceptance evidence.
 
 - Yankees went from 1–1 to 3–1 on the fifth-inning two-run double, then 3–2 on a sixth-inning solo homer. Acknowledgment, quiet return, a revised P1 and stale read-only coverage passed.
 - Six posts from four fictional accounts grouped as two meetup updates, three trip photos and one recipe. Opening the meetup pair left four unseen. Partial, revoked and complete empty windows remained distinct.
@@ -45,16 +72,16 @@ Timers start at QEMU launch. Home reports after the frame paints. The regression
 - A/B/C across overlapping pages counted B once. Opening A left B/C. Partial read and Stop preserved progress. Changing the selected recording before acknowledging the frozen window left backdated D unseen. Incomplete pending files did not replace committed state. D was acknowledged on reboot.
 - A separate ALSA query verified 30% on the dummy mixer. No battery was available. The pinned note survived process death and reboot. Cancellation left $500, one approved debit yielded $400 and replay failed. The stopped disk showed 40000 fictional cents after activity deletion.
 
-## First decision · #15
+## Language choice and validation · #15
 
-The proposed planner is a small supervised English intent classifier, strict literal extraction and a separately validating Rust broker. The proposal assumes a narrow action vocabulary. It cannot provide general conversation. Do not ship the raw classifier. It misread a negated withdrawal and an ambiguous direction.
+Mike approved the word classifier, budgets and synthetic-only boundary on #4. The trained weights select a class. Deterministic code extracts literal arguments and constructs a typed proposal. The broker checks it separately. The installed labeler has no exact-prompt lookup, generated program, external runtime or fixture planner.
 
 ```bash
 source scripts/env
 cargo run --release --locked --manifest-path controller/Cargo.toml --example evaluate
 ```
 
-The build-host [experiment](../controller/examples/evaluate.rs) learns class centroids from 135 original labeled phrases across 20 classes. It downweights features shared between classes, normalizes the vectors and abstains on low similarity or a close runner-up. The evaluation disallows exact training duplicates. Each label has two positive probes. Ten negative probes separately measure abstention. The same author supplied both sets. Reserve new prompts for independent acceptance.
+The build-host [experiment](../controller/examples/evaluate.rs) learns class centroids from 135 original labeled phrases across 20 classes. It downweights features shared between classes, normalizes the vectors and abstains on low similarity or a close runner-up. The evaluation disallows exact training duplicates. Each label has two positive probes. Ten negative probes separately measure abstention. The same author supplied both sets. These results describe the initial model selection experiment.
 
 | Native x86-64 host | Serialized bytes | Parse | First classification | Warm p50 / p95 | Right class | Negative abstention |
 |---|---:|---:|---:|---:|---:|---:|
@@ -63,9 +90,16 @@ The build-host [experiment](../controller/examples/evaluate.rs) learns class cen
 
 Times exclude loading from disk, extracting arguments, plan validation, execution, UI and TCG. Warm samples repeat each input 100 times. A single process running both experiments used 0.12 CPU seconds and reported 8448 KiB peak RSS via child resource accounting, including process startup. The scores measure classification alone. Neither run emits effectful plans. The independent Linux broker tests reject mismatched cents, negation, multiple numbers, wrong note text and contradictory turns. They do not prove arbitrary language is safe.
 
-**Recommendation for Mike.** Start with the word model plus independent argument checks and abstention. It missed one additional supported phrase but rejected one more negative, with a smaller asset and lower latency. The test set is too small to establish a general accuracy difference. Require a new end-to-end test set. Use an encoder if the language coverage falls short. A 22M parameter MiniLM encoder at int8 needs roughly 22 MB of raw weights, plus a tokenizer and ONNX Runtime. It could improve semantic matching but still requires calibrated abstention and typed arguments. Qwen2.5-0.5B-Instruct with llama.cpp at 4 bits starts around 250 MB before metadata, cache and runtime. Constrained generation can enforce syntax but still produce the wrong operation. Autoregressive CPU cost and additional native dependencies make it the least attractive first experiment. Neither third-party model was benchmarked. Hugging Face access was denied on this host.
+The word model missed one more positive but declined one more negative than the larger trigram version. Neither raw classifier safely handles negation. A 22M parameter MiniLM encoder at int8 needs roughly 22 MB of raw weights plus tokenization and ONNX Runtime. It could improve semantic coverage but still needs abstention and slot checks. Qwen2.5-0.5B-Instruct at four bits with llama.cpp starts around 250 MB before metadata, cache and runtime. Constrained output can still select an incorrect operation. Neither third-party candidate was benchmarked. The original comparison and licensing considerations are on [#4](https://github.com/dock108dev/intent-os/issues/4#issuecomment-8245576224).
 
-**Provenance.** No external weights, tokenizer, pretrained runtime or model license was imported. The original [training data](../controller/examples/intents.tsv) at this revision hash to `470afeea18f8ffb727eb18ec1fdb85664df001b98b96cdeb547c6a78ab4bc57a`. [Evaluation inputs](../controller/examples/holdout.tsv) hash to `d558450a74acea96720341c64567640cfbb8432faf3c7a4a40df264fc1291c14`. The experiment serializes f64 weights in memory. No separate redistribution grant is asserted. For any future third-party choice verify the exact upstream model revision, conversion and tokenizer hashes and notices, including Apache-2.0 model and MIT runtime terms where applicable. For a local model, bind the asset digest to the trusted binary, reject missing or corrupt weights and never retry through fixtures.
+The [packaged asset and provenance](../controller/model/README.md) use 246 original samples across 20 classes with no external pretrained weights or additional redistribution grant. The following tests run through the packaged release binary on the host. They check actual arguments and reply shapes, including cents, exact note bodies and percentages.
+
+| Probe set | Correct supported | Abstentions | Negative refusals |
+|---|---:|---:|---:|
+| Development | 38/40 | notes and resume | 10/10 |
+| [Post-freeze qualification](tests/qualification.tsv) | 39/40 | “please turn my rover left” | 10/10 |
+
+The second set was written after freezing the model. Exact training and development duplicates are excluded. It cleared the 90% supported threshold with no observed unsafe effect. Both sheets are small and author-written. They measure this domain and include familiar words. The 40-prompt score is a broker result. Only the ordinary walkthrough subset was exercised through Home. Use new prompts in future evaluations. Unknown vocabulary and multi-intent English remain weak spots.
 
 ## Security and data flow · #16 and #17
 
@@ -75,7 +109,7 @@ Treat the host, firmware, root, Xorg and active Home user as trusted for **synth
 |---|---|---|
 | Prompt and plan | Swing memory → private stdin → Rust → stdout JSON. The planner receives the prompt, never the review cache. | 2048-byte prompt and 16384-byte pipe frame bounds. Unknown fields and invalid sequences fail before effects. No generated shell, script or HTML. Heap memory and host console remain visible. |
 | Approval | Random ID, exact cents, creation time and pending state live in one broker. | Explicit decision, 120-second lifetime, single use, replacement and cancellation. Restart drops pending approvals. A fresh approval is a new transaction. |
-| Balance | Private integer file, locked parent directory, synced staging file, rename, directory sync and readback. | The real pipe test kills a child before commit and discards the reply after commit. Replay cannot debit twice. An uncertain write instructs the user to check the balance. Power-loss durability on real hardware is untested. |
+| Balance | Private integer file, locked parent directory, synced staging file, rename, directory sync and readback. | The pipe test kills a child before commit and discards the reply after commit. Replay cannot debit twice. An uncertain write instructs the user to check the balance. Power-loss durability on real hardware is untested. |
 | Notes and pin | Separate private files, synced staging and atomic replacement. A pinned snapshot duplicates the note. | System → Clear saved activity asks for confirmation. Deleting activity keeps the ledger. Interrupted multi-file deletion can leave a subset. |
 | Reviews and Rover | Bundled recordings → bounded Rust validation → plain Swing views. Per-scope revisions and cached data live in reviews. Rover stores session and move receipts. | Only complete fresh synthetic windows advance history. A revoked scope drops its cache. Local disk tampering is outside this trust boundary. |
 | Backups, display and logs | No automatic backup service. Root and the host can copy the disk or screen. Regression builds deliberately retain extra files and captures. | Prompt copy left the standard clipboard unchanged. The marker did not appear in serial logs or the current X log. X primary selection, other X clients, kernel crash memory and host captures remain exposed or untested. Core size is zero and JVM attach and crash-file output are disabled. |
@@ -94,12 +128,16 @@ cargo test --locked --manifest-path controller/Cargo.toml --features vm --target
 python3 -B linux/tests/vm-broker.py .cloud/linux/vm-target/debug/intent
 ```
 
-Run the same Python test with `.cloud/linux/vm-target/release/intent` after building the VM for the packaged executable. The test caps the broker address space at 32 MiB, tries malformed and oversized inputs, and verifies that hostile recording text remains data. This is a broker pressure test. Model memory and failure behavior remain open.
+Run the same Python test on `.cloud/linux/vm-target/release/intent` immediately after building the ordinary image. It uses a temporary synthetic directory and 32 MiB address-space limit. Missing, empty, truncated, altered and oversized weights all refused three requests each. Restoring known bytes and restarting recovered. A separate fresh installation with only its weights removed also reached Home and refused a known example and note creation. Its stopped state directory contained only the session lock. Whole-machine OOM recovery was not exercised.
 
-The probe verified local IPC and denied IPv4, IPv6, packet and netlink sockets in parent and child. A separate Xvfb regression under `strace -ff -e trace=socket,connect` during development counted 14 IPv4, four IPv6 and three netlink attempts, all denied. It included the harness, JVMs and desktop helpers. The guest kernel logged four socket denials per ordinary boot and eight then four on regression boots. Counts include runtime probes. They do not imply payload transmission. Rate limiting, log truncation, system processes outside the Home filter and delegation through allowed Unix sockets limit observation. No complete machine-wide egress claim is justified.
+Both default and VM broker suites rejected 15 unsafe structured plans and malformed JSON. The release binary also refused malformed frames, oversized input and 11 additional ambiguous or unsupported prompts. A cached instruction to withdraw money was returned as data with no ledger. The approval tests replaced a pending request, cancelled and replayed decisions, killed before approval and killed after ledger rename without reading the reply. The replacement process rejected both stale IDs. The 120-second timeout uses a simulated elapsed interval in the Rust test. In the ordinary boot test an unapproved request disappeared across power-off, with no approval file or debit. No test API was added to inject an old ID into the booted guest.
+
+The probe verified local IPC and denied IPv4, IPv6, packet and netlink sockets in parent and child. Host `strace -f -e trace=socket,connect` over the confined release-broker test and its children saw zero socket or connect calls. An earlier wider development Xvfb trace counted 14 IPv4, four IPv6 and three netlink attempts, all denied. It included the harness, JVMs and helpers. In the ordinary guest the kernel logged **eight** denied socket creations on the boot with a Home restart and **four** on the second. The regression guest likewise logged eight and four. These are denied attempts, including possible runtime probes. The counts cannot identify payloads or individual processes. Audit rate limits, log truncation, system processes outside the filter and delegation over allowed Unix sockets limit observation. No complete machine-wide egress claim is justified.
+
+The ordinary installed manifest had three standard synthetic windows. The VM build excluded the browser adapter, scenario launcher, Android transport, account provider and test classes. Inspection checked known paths and binary markers. The bundled general-purpose JRE and base OS still contain utilities and libraries. No service exposure or comprehensive dependency audit is implied.
 
 ## Owner review and Sprint 4 handoff
 
-1. Mike decides the model, proposed budgets and synthetic-only trust boundary on #4. Keep the current 4 GiB guest and 1 GiB disk for the small classifier. The footprint suggests room on an 8 GB machine, subject to actual model and peak measurements.
-2. Still in Sprint 3, integrate the approved runtime, remove fixture planning and scenario controls from acceptance media, test corrupt and missing assets, resource exhaustion, cancellation and failure recovery. Repeat independent ordinary-input qualification on a clean disk including new paraphrases, actual effect readbacks, process death, reboot and approval replay. Recheck network attempts and model data handling. Leave merge and acceptance to Mike.
-3. For Sprint 4, resolve authenticated entry, lock behavior, encrypted storage and recovery, backup retention, root display privileges, same-user isolation, authenticated updates and broader traffic observation before private data. Keep connected work under #19 separate. Any Mac validation requires its own authorization.
+- Mike owns merge and sprint acceptance. Review the ordinary ISO, language limits, security exceptions and private evidence before deciding. No physical or distribution authorization is implied.
+- Before real data, design authenticated entry and lock, protected storage and backup recovery, deletion policy, reduced display privileges, stronger broker isolation and signed updates. Extend egress observation to system services and test under memory exhaustion.
+- Expand evaluation with independent speakers, compound requests, negation and ambiguous units. Retain literal argument checks and safe refusals. Profile target hardware only after separate approval. Keep connected work under #19 separate.
