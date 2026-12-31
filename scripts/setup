@@ -9,7 +9,7 @@ source scripts/env
 for tool in java curl cc python3; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
-java -m jdk.compiler/com.sun.tools.javac.Main --version
+java -m jdk.compiler/com.sun.tools.javac.Main --version | grep -E '^javac 21(\.|$)'
 mkdir -p .cloud
 (
     cd .cloud
