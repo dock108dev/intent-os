@@ -171,7 +171,7 @@ public final class Walkthrough extends Smoke {
         System.out.println("PASS low storage, unchanged progress, debit refused and retry");
     }
     static void privacy() throws Exception {
-        String marker="SYNTHETIC-TRACE-"+"4782";
+        String marker=String.join("-", "SYNTHETIC", "TRACE", "4782");
         var clipboard=Toolkit.getDefaultToolkit().getSystemClipboard();
         var format=java.awt.datatransfer.DataFlavor.stringFlavor;
         ui(()->{

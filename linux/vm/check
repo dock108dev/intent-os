@@ -79,4 +79,6 @@ for phase in ("first", "second"):
     boots.add(re.search(r"DISK BOOT (\S+)", log)[1])
 if len(boots) != 2 or "PASS clipboard copy" not in log or "PASS low storage" not in log:
     raise SystemExit("Missing second boot evidence")
-subprocess.run(["linux/vm/inspect", name, "--regression"], check=True)
+marker = vm / "deletion-control"
+marker.write_text("SYNTHETIC-TRACE-4782")
+subprocess.run(["linux/vm/inspect", name, "--regression", "--marker-file", marker], check=True)
