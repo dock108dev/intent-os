@@ -1,6 +1,6 @@
 # Install and recover Intent OS in QEMU
 
-Use a **new disposable x86-64 UEFI VM** on a private Linux host. Use synthetic information and invented passphrases only. Read the [candidate record and trust boundaries](SPRINT4.md) before starting. No hardware installation is qualified.
+Use a **new disposable x86-64 UEFI VM** on a private Linux host. Use synthetic information and invented passphrases only. Read the [candidate record and trust boundaries](SPRINT5.md) before starting. No hardware installation is qualified.
 
 ## Install and enroll offline
 
@@ -23,6 +23,14 @@ linux/vm/run boot trial
 
 The launcher refuses reused install names and existing output media. A failed setup can leave partially written files. Start again with new names. Never reformat a disk containing activity. Keep private serial logs under the printed directory. An interrupted unlock requires authentication again. A missing profile, failed mount or missing enrollment marker stops startup. Stop using damaged media and restore into a new installation.
 
+## Verify a withdrawal outside Home
+
+1. After unlocking, press **F12** yourself, even if Home seems frozen. An alternative on this VM is a right click. Look for the plain **INTENT OS / SYSTEM REVIEW / F12** console. Never approve on the strength of a picture in Home. If the switch fails or the facts differ, lock with **Ctrl+L**. Never type your passphrase into Home.
+2. Check Bank ABC, fictional funds, $500.00 (50000 cents) on a fresh disk. Enter returns to Home when there is no request. Ask “please withdraw 12.34 dollars”. Press F12 again. Compare all 32 characters of the request ID, the debit of 1234 cents and $500.00 → $487.66. A pending request has spent nothing. The remaining time shown is sampled at entry.
+3. Enter, Escape or a left click cancels a pending withdrawal. Read the outcome and press Enter to return. The Home card is a snapshot. Choose **Check this request** for a matching last receipt. Another language request replaces any pending one.
+4. For a fresh request you intend to approve, release the entry key, press **A**, release it, then press **Y**. With a three-button mouse, right click to enter, release, right click to review approval, release, then middle click. Enter still cancels before approval. The broker checks the two-minute deadline again before publishing. **L** or **Ctrl+L** ends the session during review. Wait for the locked prompt.
+5. If the reply disappears, **do not repeat the request**. Unlock if needed and press F12. Match the last committed ID, sequence, before and after amounts. Another request for the same amount has a different ID. Cancelling it leaves the earlier receipt intact. Only the latest commit is retained. A missing, older or uncertain receipt cannot establish the outcome. Stop and compare the authenticated report and known checkpoints before any more activity. An unreadable ledger can prevent Home opening.
+
 ## Forgotten passphrase
 
 Power off. Attach the matching recovery medium for one boot.
@@ -36,7 +44,7 @@ After key verification, choose and confirm a replacement. Wait for `RECOVERY COM
 
 ## Backup and independent restore
 
-Shut down Home. Run each command after the previous VM exits. For backup enter the source passphrase. For restore enter the newly enrolled destination passphrase. Each report is an authenticated, short-lived console readback outside Home. Compare cents, file digests and move receipts privately. Use report after saving activity.
+Shut down Home. Run each command after the previous VM exits. For backup enter the source passphrase. For restore enter the newly enrolled destination passphrase. Each report is an authenticated, short-lived console readback outside Home. Compare the withdrawal ID, sequence, cents, file digests and move receipts privately. Keep a separate trusted record of the latest checkpoint. Use report after saving activity.
 
 ```bash
 linux/vm/run report trial
@@ -52,7 +60,7 @@ Wait for `BACKUP VERIFIED` and `RESTORE VERIFIED`. The 320 MiB archive uses a ne
 
 ## Build a candidate from source
 
-Use a fresh checkout of the revision identified in [Sprint 4](SPRINT4.md), with at least 20 GiB free. The build host needs Internet access for upstream downloads. The VM itself runs disconnected.
+Use a fresh checkout of `58c326d90a877f6e012f71239074bf08b6c7fc58` for the [ordinary Sprint 5 candidate](SPRINT5.md), with at least 20 GiB free. The build host needs Internet access for upstream downloads. The VM itself runs disconnected.
 
 - Use JDK 21 with the compiler module, Rust 1.88, a C linker, curl, Python 3.12, Playwright 1.62.0 and sandbox-capable Chromium. The [reference setup](../README.md) provides Rust via `scripts/setup` if needed. An existing Cargo toolchain also works.
 - On Debian 13 use libc6-dev for static linking, libfaketime (set `FAKETIME_LIB` to the absolute libfaketime.so.1 path if installed locally), binutils, cpio, gzip, tar, busybox-static, gdisk, grub-common, grub-efi-amd64-bin, dosfstools, mtools, e2fsprogs 1.47.2 with tar input support, squashfs-tools, xorriso, Xvfb and xauth. Use the distribution's standard mke2fs configuration. User-local installations can specify `MKE2FS_CONFIG` and `GRUB_DIR` (the x86_64-efi module directory).
@@ -80,7 +88,7 @@ After a clean shutdown, run `linux/vm/inspect trial --marker-file .cloud/marker`
 
 ## Separate regression build
 
-Preserve the ordinary ISO and checksum elsewhere first. The following replaces both local files. Use a fresh name and keep the generated test recovery medium private.
+Wait for all installers to exit. Keep the ISO and checksum unchanged throughout each install. The launcher verifies the path before QEMU reads it and cannot detect every subsequent replacement. Preserve the ordinary ISO and checksum elsewhere first. The following replaces both local files. Use a fresh name and keep the generated test recovery medium private.
 
 ```bash
 linux/vm/image --regression

@@ -36,13 +36,16 @@ def type_hidden(path):
 
 
 def run(action, *args):
+    unlocks = 0
     with subprocess.Popen(["linux/vm/run", action, name, "--headless", *args],
                           stdout=subprocess.PIPE, text=True) as proc:
         report = []
         for line in proc.stdout:
             print(line, end="", flush=True)
             report.append(line)
-            if "DEMO FAILED" in line:
+            if line.rstrip().endswith(" LOCKED"):
+                unlocks += 1
+            if "DEMO FAILED" in line or unlocks > 2:
                 # Stop this disposable regression VM on a failed assertion.
                 # Never authenticate an unexpected new session after a failed check.
                 with socket.socket(socket.AF_UNIX) as console:
@@ -52,6 +55,15 @@ def run(action, *args):
                     console.recv(4096)
                     console.sendall(b"quit\n")
                 continue
+            if line.rstrip().endswith("TEST SYSTEM DECISION"):
+                monitor = max(vm.glob(action + "-*/monitor"), key=lambda p: p.stat().st_mtime_ns)
+                with socket.socket(socket.AF_UNIX) as console:
+                    console.settimeout(4)
+                    console.connect(str(monitor))
+                    for key, delay in [("f12", 1), ("a", 2), ("y", 1), ("ret", 2)]:
+                        time.sleep(delay)
+                        console.recv(4096)
+                        console.sendall(f"sendkey {key} 75\n".encode())
             if line.rstrip().endswith((" ENROLL", " LOCKED")):
                 time.sleep(.6)
                 monitor = max(vm.glob(action + "-*/monitor"), key=lambda p: p.stat().st_mtime_ns)
@@ -70,7 +82,7 @@ boots = set()
 for phase in ("first", "second"):
     log = run("demo")
     (vm / (phase + ".log")).write_text(log)
-    for required in ("PASS second UID", "PASS Home UID", "PASS independent ledger",
+    for required in ("PASS legacy cents", "PASS same UID", "PASS second UID", "PASS Home UID", "PASS independent ledger",
                      "PROFILE SEALED", "HOME READY intent offline"):
         if required not in log:
             raise SystemExit("Missing " + required)

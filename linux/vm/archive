@@ -19,14 +19,9 @@ digest() {
 transfer() {
     src=$1
     dst=$2
-    test -s "$src/ledger/balance.json"
-    for dir in intent intent/.local intent/.local/state intent/.local/state/intent-os ledger; do
-        test ! -L "$src/$dir" || exit 1
-    done
     for name in notes dashboard.txt reviews rover; do
         file=intent/.local/state/intent-os/$name
         if test -e "$src/$file"; then
-            test -f "$src/$file" && test ! -L "$src/$file" || exit 1
             cp "$src/$file" "$dst/$file"
             /usr/bin/cmp "$src/$file" "$dst/$file"
         fi
@@ -37,6 +32,7 @@ transfer() {
 }
 case "$1" in
 backup)
+    /profile /home >/dev/null
     /usr/bin/cmp -n 335544320 /dev/vdb /dev/zero
     /usr/bin/cmp -n 1048576 /dev/vdc /dev/zero
     head -c 64 /dev/urandom >"$key"
@@ -69,8 +65,11 @@ restore)
     head -c 64 /dev/vdc >"$key"
     cryptsetup open --readonly --key-file "$key" /dev/vdb archive
     mount -t ext4 -o ro,noload,nodev,nosuid,noexec /dev/mapper/archive "$archive"
+    /profile "$archive" >/dev/null
     # A crash during import must leave an unusable target, never a partial session.
-    rm /home/.enrolled /home/.unused
+    rm /home/.enrolled
+    sync
+    rm /home/.unused
     sync
     mkdir -p /home/intent/.local/state/intent-os
     transfer "$archive" /home

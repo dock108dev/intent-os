@@ -19,6 +19,7 @@ fn death_before_commit_and_unread_receipt() {
         fs::copy("model/words.json", dir.join("words.json")).unwrap();
     }
     let ledger = dir.join("balance.json");
+    fs::write(&ledger, "50000").unwrap();
     let start = || {
         #[cfg(feature = "vm")]
         let executable = dir.join("intent");
@@ -47,19 +48,30 @@ fn death_before_commit_and_unread_receipt() {
     let stale = confirm(ask(&mut child, request.clone()));
     child.kill().unwrap();
     child.wait().unwrap();
-    assert!(!ledger.exists());
+    assert_eq!(fs::read(&ledger).unwrap(), b"50000");
     let mut child = start();
     assert!(ask(&mut child, stale)["error"].is_string());
     let commit = confirm(ask(&mut child, request));
+    if cfg!(feature = "vm") {
+        assert!(ask(&mut child, commit)["error"].is_string());
+        assert_eq!(fs::read(&ledger).unwrap(), b"50000");
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
+        fs::remove_dir_all(dir).unwrap();
+        return;
+    }
     writeln!(child.stdin.as_mut().unwrap(), "{commit}").unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !ledger.exists() && Instant::now() < deadline {
+    while fs::read(&ledger).unwrap() == b"50000" && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(1));
     }
     // Simulate a lost reply. Never read the receipt, even if buffered.
     child.kill().unwrap();
     child.wait().unwrap();
-    assert_eq!(fs::read_to_string(&ledger).unwrap(), "40000");
+    let saved = fs::read(&ledger).unwrap();
+    let receipt: Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(receipt["id"], commit["id"]);
+    assert_eq!(receipt["balance"], 40000);
     let mut child = start();
     assert!(ask(&mut child, commit)["error"].is_string());
     assert_eq!(
@@ -68,6 +80,6 @@ fn death_before_commit_and_unread_receipt() {
     );
     drop(child.stdin.take());
     assert!(child.wait().unwrap().success());
-    assert_eq!(fs::read_to_string(ledger).unwrap(), "40000");
+    assert_eq!(fs::read(ledger).unwrap(), saved);
     fs::remove_dir_all(dir).unwrap();
 }

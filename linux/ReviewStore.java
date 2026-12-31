@@ -2,7 +2,6 @@ package os.intent;
 
 import java.io.*;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.*;
 import org.json.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -124,11 +123,6 @@ final class ReviewStore {
             }
         }
         root.put(key, state);
-        File tmp = new File(file.getParentFile(), "reviews.pending");
-        try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(root.toString().getBytes(UTF_8));
-            out.getFD().sync();
-        }
-        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        SavedFile.save(file.toPath(),root.toString());
     }
 }

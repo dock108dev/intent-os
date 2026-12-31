@@ -6,6 +6,7 @@
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <stddef.h>
+#include <string.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
@@ -36,7 +37,9 @@ int main(int argc, char **argv) {
     };
     struct sock_fprog program = {sizeof(rules)/sizeof(*rules), rules};
     struct rlimit limit = {0, 0};
-    if (argc < 2 || !getuid() || close_range(3, ~0U, 0) ||
+    int supervised = getuid() == 1002 && argc == 3 &&
+        !strcmp(argv[1], "/intent-os/intent") && !strcmp(argv[2], "supervised");
+    if (argc < 2 || !getuid() || close_range(supervised ? 4 : 3, ~0U, 0) ||
         setrlimit(RLIMIT_CORE, &limit) ||
         prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) ||
         syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_LOG, &program))

@@ -110,7 +110,7 @@ chmod 755 root/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
 cc -static -Os -s -Wall -Wextra -Werror -o root/usr/bin/confine "$src/confine.c"
 rm -f root/usr/lib/xorg/Xorg.wrap
 cc -static -Os -s -Wall -Wextra -Werror -o root/usr/bin/guard "$src/guard.c"
-install "$src/session" "$src/vault" "$src/archive" "$src/display" root/
+install "$src/session" "$src/vault" "$src/archive" "$src/profile" "$src/display" root/
 if [[ $features == regression ]]; then
     # Allow Robot input only for the instrumented walkthrough.
     sed -i 's/ -extension XTEST//;s/^boot|/boot|demo|/;s/^    boot)/    boot|demo)/' root/session

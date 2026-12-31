@@ -1,6 +1,8 @@
 mod broker;
 mod source;
 #[cfg(feature = "vm")]
+mod supervised;
+#[cfg(feature = "vm")]
 mod words;
 
 use broker::{Broker, Request};
@@ -16,6 +18,7 @@ fn dispatch(
 ) -> Result<Value, String> {
     let request: Request = serde_json::from_slice(data).map_err(|_| "Invalid request.")?;
     match request {
+        Request::Lookup { id } => broker.lookup(&id),
         Request::Plan { prompt } => {
             broker.invalidate();
             if prompt.trim().is_empty() || prompt.len() > 2048 {
@@ -24,6 +27,8 @@ fn dispatch(
             let raw = provider(&prompt)?;
             broker.authorize_local(&prompt, &raw)
         }
+        #[cfg(feature = "vm")]
+        Request::Decide { approve: true, .. } => Err("Use F12 for a system decision.".into()),
         Request::Decide { id, approve } => broker.decide(&id, approve),
     }
 }
@@ -56,6 +61,14 @@ fn desktop() -> io::Result<()> {
 
 fn main() -> io::Result<()> {
     match env::args().nth(1).as_deref() {
+        #[cfg(feature = "vm")]
+        Some("supervised") => return supervised::run(),
+        #[cfg(feature = "vm")]
+        Some("report") => {
+            let broker = Broker::open("balance.json".into())?;
+            print!("{}", broker.report());
+            return Ok(());
+        }
         Some("desktop") => return desktop(),
         Some("window") => {
             let args: Vec<_> = env::args().skip(2).collect();

@@ -3,7 +3,6 @@ package os.intent;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -111,13 +110,7 @@ final class RoverGame {
 
     // At most three receipts. A single rename publishes the move and its retry result.
     private void save(File file) throws IOException {
-        File pending = new File(file.getParentFile(), file.getName() + ".pending");
-        String data = session + "\n" + String.join("\n", receipts);
-        try (FileOutputStream out = new FileOutputStream(pending)) {
-            out.write(data.getBytes(StandardCharsets.UTF_8));
-            out.getFD().sync();
-        }
-        Files.move(pending.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        SavedFile.save(file.toPath(),session + "\n" + String.join("\n", receipts));
     }
 
     static RoverGame start(File file) throws IOException {
