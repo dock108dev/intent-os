@@ -1,0 +1,18 @@
+#!/bin/sh
+# Keep both keys off the command line, disk and session logs.
+set -eu
+exec >/dev/tty2 2>&1
+printf '\033cIntent OS     /     Secure your Home\n\n'
+read_key() {
+    echo "$1 (12-128 bytes, hidden, US keyboard)"
+    guard "/run/keys/$2"
+    echo 'Repeat to confirm.'
+    guard /run/keys/repeat
+    cmp -s "/run/keys/$2" /run/keys/repeat
+    rm /run/keys/repeat
+}
+read_key "Choose a local passphrase" local
+echo 'Keep a separate strong recovery passphrase offline. Losing both loses Home.'
+read_key "Choose a DIFFERENT recovery passphrase" recovery
+if cmp -s /run/keys/local /run/keys/recovery; then exit 1; fi
+printf '\033c\033[3J'

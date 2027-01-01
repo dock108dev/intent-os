@@ -3,10 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 src=$PWD/linux/vm
-[[ $# == 0 || ( $# == 1 && ( $1 == --regression || $1 == --owner ) ) ]] || { echo "Usage: linux/vm/image [--regression | --owner]" >&2; exit 1; }
+[[ $# == 0 || ( $# == 1 && ( $1 == --regression || $1 == --owner || $1 == --mac ) ) ]] || { echo "Usage: linux/vm/image [--regression | --owner | --mac]" >&2; exit 1; }
+if [[ ${1:-} == --mac ]]; then "$src/../mac/prepare"; fi
 if [[ -x .cloud/cargo/bin/cargo ]]; then source scripts/env; fi
 target=intent-vm
-if [[ ${1:-} == --owner ]]; then target=intent-owner; fi
+if [[ ${1:-} == --owner || ${1:-} == --mac ]]; then target=intent-owner; fi
 features=vm
 if [[ ${1:-} == --regression ]]; then features=regression; fi
 (cd controller/model && sha256sum -c words.sha256)
@@ -36,8 +37,6 @@ cd "$work"
 mkdir -p iso rd/{bin,dev,sys,proc,root,media,drivers} root/{home,proc,sys,dev,run,tmp,var/log,usr/bin,usr/lib,etc/X11}
 install "$(command -v busybox)" rd/bin/busybox
 if readelf -l rd/bin/busybox | grep -q INTERP; then echo "Install busybox-static" >&2; exit 1; fi
-install "$src/init" rd/init
-"$src/modules" "$target"
 boot() {
     (cd rd; find . -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +; find . -print0 | sort -z | cpio --reproducible --null --quiet -o --owner=0:0 -H newc | gzip -1) >initrd
     cat >grub.cfg <<CFG
@@ -55,16 +54,20 @@ CFG
     fixed_time mcopy -i "$1" BOOTX64.EFI ::EFI/BOOT/
     fixed_time mcopy -i "$1" vmlinuz initrd ::/
 }
-boot esp hd0,gpt1
-# Booting the CD uses the El Torito FAT image, visible to GRUB via its own device.
-touch rd/installer
-mkdir -p rd/lib64 rd/lib
-cp -L base/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 rd/lib64/
-cp -L base/usr/lib/x86_64-linux-gnu/libc.so.6 rd/lib/
-cp base/usr/bin/cmp rd/cmp
+if [[ ${1:-} != --mac ]]; then
+    install "$src/init" rd/init
+    "$src/modules" "$target"
+    boot esp hd0,gpt1
+    # Booting the CD uses the El Torito FAT image, visible to GRUB via its own device.
+    touch rd/installer
+    mkdir -p rd/lib64 rd/lib
+    cp -L base/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 rd/lib64/
+    cp -L base/usr/lib/x86_64-linux-gnu/libc.so.6 rd/lib/
+    cp base/usr/bin/cmp rd/cmp
 
-boot iso/efi.img cd0
-cp vmlinuz initrd iso/
+    boot iso/efi.img cd0
+    cp vmlinuz initrd iso/
+fi
 
 cp -a payload/intent-os root/
 install ../vm-target/release/intent root/intent-os/intent
@@ -140,6 +143,10 @@ printf 'root:x:0:\nintent:x:1000:\nledger:x:1002:\nassistant:x:1004:\ndisplay:x:
 printf '%s\n' "$revision" >root/etc/intent-version
 (cd root; find intent-os -type f -print0 | sort -z | xargs -0 sha256sum >etc/intent.sha256)
 chmod -R a+rX,go-w root
+if [[ ${1:-} == --mac ]]; then
+    source "$src/../mac/media"
+    exit
+fi
 # mke2fs reads a root-owned tar stream without requiring root on the host.
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 -cf system.tar -C root .
 # Fixed identifiers are for one isolated disk only. Never attach clones together.
