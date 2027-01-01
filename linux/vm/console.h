@@ -3,6 +3,10 @@
 static int console(void) {
     tty = open("/dev/tty4", O_RDWR | O_NOCTTY | O_CLOEXEC);
     check(tty >= 0);
+    // Keep the controlling terminal alive until the supervisor has restored
+    // termios. Giving the session to the short-lived login child hangs up
+    // the guard's VT on normal exit and discards the continue decision.
+    check(setsid() >= 0 && ioctl(tty, TIOCSCTTY, 0) == 0);
     inputs();
     switch_to(4);
     private_vt(1);
@@ -12,12 +16,14 @@ static int console(void) {
     pid_t child = fork();
     check(child >= 0);
     if (!child) {
-        check(setsid() >= 0 && ioctl(tty, TIOCSCTTY, 0) == 0);
         check(dup2(tty, 2) == 2);
         launch(1004, tty, tty, -1);
     }
+    check(signal(SIGINT, SIG_IGN) != SIG_ERR);
+    check(signal(SIGQUIT, SIG_IGN) != SIG_ERR);
+    check(signal(SIGTSTP, SIG_IGN) != SIG_ERR);
     long deadline = now() + 300000;
-    int status, result = 0;
+    int status, fd, result = 0;
     while (now() < deadline) {
         pid_t ended = waitpid(child, &status, WNOHANG);
         if (ended != 0) {
@@ -45,8 +51,8 @@ static int console(void) {
             if (e.value == 1) deadline = now() + 300000;
         }
     }
-lock: ;
-    int fd = open("/sys/fs/cgroup/customers/cgroup.kill", O_WRONLY);
+lock:
+    fd = open("/sys/fs/cgroup/customers/cgroup.kill", O_WRONLY);
     check(fd >= 0 && write(fd, "1", 1) == 1);
     while (wait(NULL) > 0) {}
     check(tcsetattr(tty, TCSAFLUSH, &saved) == 0);
