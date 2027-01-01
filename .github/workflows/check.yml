@@ -44,6 +44,9 @@ jobs:
           scripts/rover
           linux/tests/fetch
           python3 -B linux/tests/sprint9.py
+          python3 -B linux/tests/sprint10.py
+          for file in linux/mac/{init,hardware,install,keys,layout}; do sh -n "$file"; done
+          for file in linux/mac/{image,prepare,media}; do bash -n "$file"; done
           for file in linux/vm/{codex-console,lease}; do sh -n "$file"; done
           for file in linux/vm/{image,prepare,modules}; do bash -n "$file"; done
           linux/build

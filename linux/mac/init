@@ -1,0 +1,22 @@
+#!/bin/busybox sh
+# The system runs from RAM. Only a USB boot includes /install.
+set -eu
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+exec </dev/tty1 >/dev/tty1 2>&1
+trap 'echo "Startup stopped. Check Mac model and media."; sleep 15; poweroff -f' EXIT
+test "$(cat /sys/class/dmi/id/product_name)" = MacBookPro15,2
+test "$(cat /sys/class/dmi/id/sys_vendor)" = 'Apple Inc.'
+echo "Intent OS  /  Starting T2 hardware"
+for driver in /drivers/*.ko; do
+    insmod "$driver" >/dev/tty5 2>&1 || echo "Driver unavailable: ${driver##*/}" >/dev/tty5
+done
+sleep 3
+if ! test -x /install; then
+    /hardware
+    test -b /dev/nvme0n1p3
+fi
+exec /session >/dev/tty5 2>&1

@@ -1,0 +1,160 @@
+#!/bin/sh
+# USB overlay only. PID 1 invokes this before Home or any account session.
+set -eu
+umask 077
+exec </dev/tty1 >/dev/tty1 2>&1
+disk=/dev/nvme0n1
+esp=${disk}p1
+system=${disk}p2
+profile=${disk}p3
+stage="Stopped before writing. If a check failed, keep macOS and report the last step."
+finish() {
+    rm -f /run/keys/*
+    echo "$stage"
+    echo "Press Enter to power off."
+    read -r reply || :
+}
+trap finish EXIT
+cancel() { echo 'Cancelled.'; exit 0; }
+ask() {
+    printf '\nType %s to continue. Anything else cancels.\n> ' "$1"
+    read -r reply && test "$reply" = "$1" || cancel
+}
+table() {
+    sfdisk --verify "$disk" >/dev/null
+    sfdisk --dump "$disk" >"$1"
+    /layout <"$1" >"$1.plan"
+    test "$(dd if="$system" bs=1 skip=32 count=4 2>/dev/null)" = NXSB
+}
+check_disks() {
+    /hardware
+    # Only one USB mass-storage disk in addition to the internal NVMe.
+    set -- /sys/block/sd*
+    test "$#" = 1
+    test "$1" = /sys/block/sda
+    case "$(readlink -f "$1")" in */usb*/*) ;; *) exit 1 ;; esac
+    test "$(blkid -p -s LABEL -o value /dev/sda1)" = INTENTUSB
+    test ! -e "$profile"
+    if grep -q '^/dev/nvme' /proc/mounts; then exit 1; fi
+    for dev in /sys/block/nvme0n1/holders/* /sys/block/nvme0n1/nvme*/holders/*; do
+        test ! -e "$dev"
+    done
+}
+printf '\033c\033[1;36mINTENT OS     /     USB trial\033[0m\n\n'
+echo "MacBookPro15,2    Debian 13    $(uname -r)"
+if test -b "$disk"; then blockdev --setro "$disk"; fi
+if /hardware; then
+    echo "Apple storage detected. The layout will be checked before installation."
+else
+    echo "No unique supported internal Apple SSD. Installation unavailable."
+fi
+echo
+echo '  Enter      Try Intent Home in memory. Lock or shut down to exit.'
+echo '  check      Check installation requirements without writing.'
+echo '  install    Review replacing macOS. Requires separate confirmation.'
+echo '  off        Power off.'
+echo
+printf '> '
+read -r choice
+case "$choice" in
+    '') touch /run/live; trap - EXIT; exit 0 ;;
+    check|install) ;;
+    *) cancel ;;
+esac
+echo 'Checking Apple storage, USB source and partition layout...'
+check_disks
+test "$(blockdev --getro "$disk")" = 1
+test -c /dev/input/event0
+set -- /dev/dri/card*
+test -c "$1"
+table /run/before
+mkdir /run/efi /run/stick /run/files /run/boot /run/keys
+# Save the partition bounds reported by the kernel in 512-byte units.
+start=$(cat /sys/block/nvme0n1/nvme0n1p2/start)
+length=$(cat /sys/block/nvme0n1/nvme0n1p2/size)
+echo 'Checking EFI health and available space...'
+fsck.fat -n "$esp"
+mount -t vfat -o ro,nodev,nosuid,noexec "$esp" /run/efi
+test ! -e /run/efi/EFI/BOOT/BOOTX64.EFI
+test "$(df -k /run/efi | awk 'END {print $4}')" -ge 8192
+umount /run/efi
+echo 'Reading and verifying the installation files...'
+mount -t vfat -o ro,nodev,nosuid,noexec /dev/sda1 /run/stick
+cp /run/stick/vmlinuz /run/stick/system.zst /run/files/
+umount /run/stick
+(cd /run/files; sha256sum -c /system.sha256)
+echo 'Checks passed. Apple EFI will be kept. No changes so far.'
+if test "$choice" = check; then stage="Read-only check complete."; exit 0; fi
+echo 'WARNING   Installing permanently removes macOS, local Recovery and ALL APFS data.'
+echo 'Only continue after two USB trials and testing backup restore and Internet Recovery.'
+echo 'Connect power, disconnect backup drives and keep your firmware archive separate.'
+ask 'backup tested'
+chvt 2
+if ! /keys; then
+    chvt 1
+    echo 'Keys missing, invalid or identical.'
+    cancel
+fi
+chvt 1
+echo 'FINAL REVIEW    /    MacBookPro15,2'
+/hardware
+echo 'Internal nvme0n1p2 (macOS) becomes 1 GiB system + encrypted Home.'
+echo 'EFI partition nvme0n1p1 gains EFI/BOOT/BOOTX64.EFI. No undo.'
+code=$(od -An -N2 -tu2 /dev/urandom | tr -d ' ')
+ask "erase macos $code"
+check_disks
+table /run/after
+cmp /run/before /run/after
+# No writable mounts or disk changes occur before both explicit confirmations.
+blockdev --setrw "$disk"
+sfdisk --no-act --wipe never --wipe-partitions never "$disk" </run/before.plan >/dev/null
+stage="Installation incomplete. Storage may have changed. Stop and use recovery."
+echo 'Installing. Keep power connected...'
+sfdisk --wipe never --wipe-partitions never "$disk" </run/before.plan >/dev/null
+udevadm settle
+sfdisk --verify "$disk" >/dev/null
+sfdisk --dump "$disk" >/run/actual
+test "$(sed -n '9p' /run/before)" = "$(sed -n '9p' /run/actual)"
+test "$(cat /sys/block/nvme0n1/nvme0n1p2/start)" = "$start"
+test "$(blockdev --getsize64 "$system")" = 1073741824
+test "$(cat /sys/block/nvme0n1/nvme0n1p3/start)" = "$((start + 2097152))"
+test "$(cat /sys/block/nvme0n1/nvme0n1p3/size)" = "$((length - 2097152))"
+test "$(sfdisk --part-type "$disk" 3)" = CA7D7CCB-63ED-4C53-861C-1742536059CC
+mkfs.fat -F32 -n INTENTOS "$system"
+mount -t vfat -o nodev,nosuid,noexec "$system" /run/boot
+cp /run/files/* /run/boot/
+sync
+umount /run/boot
+mount -t vfat -o ro,nodev,nosuid,noexec "$system" /run/boot
+(cd /run/boot; sha256sum -c /system.sha256)
+umount /run/boot
+echo 'Securing Home...'
+enroll() {
+    cryptsetup "$@" --batch-mode --pbkdf argon2id --pbkdf-memory 262144 \
+        --pbkdf-parallel 1 --pbkdf-force-iterations 4
+}
+enroll luksFormat --type luks2 --key-file /run/keys/local "$profile"
+enroll luksAddKey --key-file /run/keys/local "$profile" /run/keys/recovery
+cryptsetup open --test-passphrase --key-file /run/keys/recovery "$profile"
+cryptsetup open --key-file /run/keys/local "$profile" profile
+rm /run/keys/*
+/usr/bin/mke2fs -q -F -t ext4 -m 1 /dev/mapper/profile
+mount -t ext4 -o nodev,nosuid,noexec /dev/mapper/profile /home
+mkdir /home/intent /home/ledger
+printf 50000 >/home/ledger/balance.json
+chown 1000:1000 /home/intent
+chown -R 1002:1002 /home/ledger
+touch /home/.unused /home/.enrolled
+sync
+umount /home
+cryptsetup close profile
+mount -t vfat -o nodev,nosuid,noexec "$esp" /run/efi
+mkdir -p /run/efi/EFI/BOOT
+test ! -e /run/efi/EFI/BOOT/BOOTX64.EFI
+cp /BOOTX64.EFI /run/efi/EFI/BOOT/
+sync
+umount /run/efi
+mount -t vfat -o ro,nodev,nosuid,noexec "$esp" /run/efi
+cmp /BOOTX64.EFI /run/efi/EFI/BOOT/BOOTX64.EFI
+umount /run/efi
+stage='Installed. After shutdown, remove the USB and start with Option > internal EFI Boot.'

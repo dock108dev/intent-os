@@ -1,0 +1,70 @@
+# Sourced by linux/vm/image after staging the ordinary Debian Home tree.
+mac=$src/../mac
+dpkg-deb -x ../t2.deb t2
+kernel=6.18.71-x64v3-t2-trixie-xanmod1
+cp "t2/boot/vmlinuz-$kernel" vmlinuz
+depmod -b t2 "$kernel"
+mkdir root/drivers
+drivers=(evdev atkbd psmouse hid_apple hid_appletb_kbd hid_multitouch hid_magicmouse
+    bcm5974 hid_generic t2bce_vhci xhci_pci usb_storage uas sd_mod nvme
+    i915 bochs applesmc snd_dummy ext4 dm_crypt xts aesni_intel algif_skcipher algif_hash
+    vfat nls_cp437 nls_iso8859_1 r8152 asix ax88179_178a cdc_ether cdc_ncm)
+n=0
+for name in "${drivers[@]}"; do
+    modprobe -C /dev/null -d "$PWD/t2" -S "$kernel" --show-depends "$name"
+done | awk '$1=="insmod" && !seen[$2]++ {print $2}' |
+while read -r path; do
+    printf -v index '%03d' "$((n+=1))"
+    cp "$path" "root/drivers/$index-${path##*/}"
+done
+install "$mac/init" root/init
+install "$mac/hardware" root/hardware
+cp base/usr/sbin/blkid root/usr/bin/
+# The USB-only overlay supplies the disk editor and its additional libraries.
+while read -r digest name path; do
+    dpkg-deb -x "../debs/$name.deb" tools
+done <"$mac/packages.lock"
+mkdir -p extra/usr/bin extra/usr/lib/x86_64-linux-gnu
+cp tools/usr/sbin/{sfdisk,mkfs.fat,fsck.fat} extra/usr/bin/
+cp -L tools/usr/lib/x86_64-linux-gnu/{libfdisk.so.1,libreadline.so.8} extra/usr/lib/x86_64-linux-gnu/
+cp -L base/usr/lib/x86_64-linux-gnu/{libsmartcols.so.1,libtinfo.so.6} extra/usr/lib/x86_64-linux-gnu/
+mkdir extra/usr/lib/x86_64-linux-gnu/gconv
+cp base/usr/lib/x86_64-linux-gnu/gconv/{IBM850.so,gconv-modules.cache} extra/usr/lib/x86_64-linux-gnu/gconv/
+install "$mac/install" extra/install
+install "$mac/layout" extra/layout
+install "$mac/keys" extra/keys
+# GRUB binds to the device it actually started on, independent of disk order.
+loader() {
+    cat >grub.cfg <<CFG
+regexp --set=1:disk '^\\(([^,)]+)' "\$fw_path"
+set root=(\$disk,$1)
+linux /vmlinuz quiet loglevel=3 intel_iommu=on iommu=pt pcie_ports=compat
+initrd /system.zst $2
+boot
+CFG
+    fixed_time grub-mkstandalone -O x86_64-efi -d "${GRUB_DIR:-/usr/lib/grub/x86_64-efi}" \
+        --locales="" --fonts="" --themes="" --modules="part_gpt part_msdos fat linux regexp" \
+        --install-modules="normal linux fat part_gpt part_msdos regexp" \
+        -o "$3" "boot/grub/grub.cfg=grub.cfg"
+}
+archive() {
+    (cd "$1"; find . -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+        find . -print0 | sort -z | cpio --reproducible --null --quiet -o --owner=0:0 -H newc |
+        zstd -q -T2 -3) >"$2"
+}
+loader gpt2 '' extra/BOOTX64.EFI
+loader msdos1 /setup.zst BOOTX64.EFI
+archive root system.zst
+sha256sum vmlinuz system.zst >extra/system.sha256
+archive extra setup.zst
+truncate -s 511M usb.fat
+mkfs.fat --invariant -F 32 -n INTENTUSB usb.fat >/dev/null
+fixed_time mmd -i usb.fat ::EFI ::EFI/BOOT
+fixed_time mcopy -i usb.fat BOOTX64.EFI ::EFI/BOOT/
+fixed_time mcopy -i usb.fat vmlinuz system.zst setup.zst ::/
+# MBR avoids a misplaced backup GPT when written to a larger stick.
+truncate -s 512M usb.img
+printf 'label: dos\nlabel-id: 0x494e5430\nstart=2048, type=ef, bootable\n' | sfdisk --quiet usb.img
+dd if=usb.fat of=usb.img bs=1M seek=1 conv=notrunc,sparse status=none
+mv usb.img ../intent-mac.img
+(cd ..; sha256sum intent-mac.img | tee intent-mac.img.sha256)

@@ -1,0 +1,4 @@
+7f37094ca3f63c3a07b4431532b0bcc4aa64291e75c48cabebf41bf42ad706b1 fdisk pool/main/u/util-linux/fdisk_2.41.5-0+deb13u1_amd64.deb
+7f96d173cc01787201691f80ca9b335b8c7d6cdcc6fb81011302d4a005ff5089 libfdisk1 pool/main/u/util-linux/libfdisk1_2.41.5-0+deb13u1_amd64.deb
+eeadf2b5e755c9f183883feea2d9b5b28560284275d5f54d3e55d0923b1d0967 libreadline8t64 pool/main/r/readline/libreadline8t64_8.2-6_amd64.deb
+628551496a02e80eee83054b9c696b06ba8177159bf0afe9a5b4ab2fb94b1b41 dosfstools pool/main/d/dosfstools/dosfstools_4.2-1.2_amd64.deb

@@ -1,0 +1,40 @@
+#!/bin/sh
+# Accept only the two-partition factory layout. Keep the disk and ESP IDs,
+# exact ESP entry, and both boundaries of the former APFS extent.
+set -eu
+awk '
+function reject() { bad = 1; exit 1 }
+function guid(s) { return length(s)==36 && s ~ /^[0-9A-F-]+$/ }
+NR==1 && $0=="label: gpt" { print; next }
+NR==2 && $1=="label-id:" && NF==2 && guid($2) { print; next }
+NR==3 && $0=="device: /dev/nvme0n1" { next }
+NR==4 && $0=="unit: sectors" { print; next }
+NR==5 && $1=="first-lba:" && $2~/^[0-9]+$/ && NF==2 { first=$2; print; next }
+NR==6 && $1=="last-lba:" && $2~/^[0-9]+$/ && NF==2 { last=$2; print; next }
+NR==7 && $1=="sector-size:" && ($2=="512" || $2=="4096") && NF==2 { sector=$2; print; next }
+NR==8 && NF==0 { print; next }
+NR==9 || NR==10 {
+    line=$0
+    gsub(/ /,"")
+    sub(/,name="[A-Za-z0-9._-]*"$/,"")
+    if (split($0,a,",")!=4 || a[1]!~ /^\/dev\/nvme0n1p[12]:start=[0-9]+$/ ||
+        a[2]!~/^size=[0-9]+$/ || a[4]!~/^uuid=/ || !guid(substr(a[4],6))) reject()
+    sub(/.*=/,"",a[1]); sub(/^size=/,"",a[2])
+    start=a[1]+0; size=a[2]+0
+    if (NR==9) {
+        if (line!~/^\/dev\/nvme0n1p1 / || a[3]!="type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B" ||
+            start<first || size*sector<104857600 || size*sector>1073741824) reject()
+        end=start+size
+        print line
+    } else {
+        if (line!~/^\/dev\/nvme0n1p2 / || a[3]!="type=7C3457EF-0000-11AA-AA11-00306543ECAC" ||
+            start<end || size*sector<8589934592 || start+size>last+1) reject()
+        boot=1073741824/sector
+        printf "/dev/nvme0n1p2 : start=%.0f, size=%.0f, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7, name=\"Intent OS\"\n",start,boot
+        printf "/dev/nvme0n1p3 : start=%.0f, size=%.0f, type=CA7D7CCB-63ED-4C53-861C-1742536059CC, name=\"Intent Home\"\n",start+boot,size-boot
+    }
+    next
+}
+{ reject() }
+END { if (bad || NR!=10) exit 1 }
+'

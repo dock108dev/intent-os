@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Build only a regular file in the ignored cache. Never open a host disk.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+[[ $# == 0 ]]
+exec linux/vm/image --mac

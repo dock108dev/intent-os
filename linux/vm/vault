@@ -4,6 +4,10 @@ set -eu
 umask 077
 export PATH=/bin
 device=/dev/vda3
+if test -x /hardware; then
+    test "$1" = unlock
+    device=/dev/nvme0n1p3
+fi
 key=/run/secret/input
 recovery=/run/secret/recovery
 mkdir -p /run/secret
@@ -39,7 +43,11 @@ open_profile() {
     cryptsetup open ${readonly:-} --type luks2 --key-file "$key" "$device" profile
 }
 printf '\033[2J\033[H\033[3J' >&3
-show 'Intent OS     /     Offline laptop' ''
+if test -x /hardware; then
+    show 'Intent OS     /     MacBook Pro' '' 'Enter your local or recovery passphrase.'
+else
+    show 'Intent OS     /     Offline laptop' ''
+fi
 case "${2:-$1}" in
     report|compare)
         readonly=--readonly
@@ -50,8 +58,11 @@ case "${2:-$1}" in
     backup) show 'Backup. Save a new encrypted copy.' ;;
     enroll) show 'Enroll a new disk.' ;;
     recover) show 'Replace the local passphrase.' ;;
-    *) show 'Open Home. This ends eligibility for restore.'
-       show 'Press F12 or right click for System Review. Only approve there.' ;;
+    *)
+        if ! test -x /hardware; then
+            show 'Open Home. This ends eligibility for restore.'
+            show 'Press F12 or right click for System Review. Only approve there.'
+        fi ;;
 esac
 case "$1" in
 enroll)
@@ -104,16 +115,22 @@ recover)
 unlock)
     echo PROFILE CHECK
     if ! cryptsetup isLuks --type luks2 "$device"; then
-        show 'No readable profile. Enroll only on a fresh disk or restore a backup.'
+        if test -x /hardware; then
+            show 'No readable Home. Stop. Preserve the disk and your backup.'
+        else
+            show 'No readable profile. Enroll only on a fresh disk or restore a backup.'
+        fi
         sleep 4
         exit 1
     fi
-    show 'Locked   /   Enter your local passphrase for the operation above.' \
+    if ! test -x /hardware; then
+        show 'Locked   /   Enter your local passphrase for the operation above.' \
          'Forgot it? Power off and use your separate recovery disk.'
+    fi
     echo LOCKED
     until prompt 'Passphrase (hidden)' && open_profile; do
         rm -f "$key"
-        show 'Could not unlock. Check your passphrase or recovery disk.'
+        show 'Could not unlock. Check your passphrase or recovery key.'
         echo 'UNLOCK REFUSED'
         sleep 2
     done

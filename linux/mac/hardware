@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+test "$(cat /sys/class/dmi/id/product_name)" = MacBookPro15,2
+test "$(cat /sys/class/dmi/id/sys_vendor)" = 'Apple Inc.'
+set -- /sys/block/nvme*n*
+test "$#" = 1 && test "$1" = /sys/block/nvme0n1 || exit 1
+test "$(cat "$1/removable")" = 0
+test "$(cat "$1/device/device/vendor")" = 0x106b
+model=$(cat "$1/device/model")
+case "$model" in "APPLE SSD "*) ;; *) exit 1 ;; esac
+printf '%s  /  %s GiB\n' "$model" "$(($(cat "$1/size") / 2097152))"
