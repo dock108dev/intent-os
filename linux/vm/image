@@ -3,8 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 src=$PWD/linux/vm
-[[ $# == 0 || ( $# == 1 && $1 == --regression ) ]] || { echo "Usage: linux/vm/image [--regression]" >&2; exit 1; }
+[[ $# == 0 || ( $# == 1 && ( $1 == --regression || $1 == --owner ) ) ]] || { echo "Usage: linux/vm/image [--regression | --owner]" >&2; exit 1; }
 if [[ -x .cloud/cargo/bin/cargo ]]; then source scripts/env; fi
+target=intent-vm
+if [[ ${1:-} == --owner ]]; then target=intent-owner; fi
 features=vm
 if [[ ${1:-} == --regression ]]; then features=regression; fi
 (cd controller/model && sha256sum -c words.sha256)
@@ -35,7 +37,7 @@ mkdir -p iso rd/{bin,dev,sys,proc,root,media,drivers} root/{home,proc,sys,dev,ru
 install "$(command -v busybox)" rd/bin/busybox
 if readelf -l rd/bin/busybox | grep -q INTERP; then echo "Install busybox-static" >&2; exit 1; fi
 install "$src/init" rd/init
-"$src/modules"
+"$src/modules" "$target"
 boot() {
     (cd rd; find . -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +; find . -print0 | sort -z | cpio --reproducible --null --quiet -o --owner=0:0 -H newc | gzip -1) >initrd
     cat >grub.cfg <<CFG
@@ -104,6 +106,12 @@ cp -a base/usr/share/X11/xkb root/usr/share/X11/
 cp base/usr/share/X11/xorg.conf.d/40-libinput.conf root/usr/share/X11/xorg.conf.d/
 cat base/usr/share/ca-certificates/mozilla/*.crt >root/etc/ssl/certs/ca-certificates.crt
 cp -a base/codex root/intent-os/
+install "$src/codex-console" root/
+if [[ $target == intent-owner ]]; then
+    install "$src/lease" root/
+    ln -s /run/resolv.conf root/etc/resolv.conf
+fi
+install -m644 "$src"/runner-{request,repositories} root/intent-os/
 rm -f root/usr/lib/xorg/modules/drivers/{amdgpu,ati,intel,nouveau,qxl,radeon,vesa,vmware}_drv.so root/usr/lib/xorg/modules/{libglamoregl.so,extensions/libglx.so}
 cp -a base/etc/{fonts,os-release} root/etc/
 ln -s usr/bin root/bin
@@ -127,8 +135,8 @@ if [[ $features == regression ]]; then
     # Allow Robot input only for the instrumented walkthrough.
     sed -i 's/ -extension XTEST//;s/^boot|/boot|demo|/;s/^    boot)/    boot|demo)/' root/session
 fi
-printf 'root:x:0:0:root:/root:/bin/sh\nintent:x:1000:1000:Intent:/home/intent:/bin/sh\nledger:x:1002:1002:Ledger:/home/ledger:/bin/false\ndisplay:x:1003:1003:Display:/run/display:/bin/false\n' >root/etc/passwd
-printf 'root:x:0:\nintent:x:1000:\nledger:x:1002:\ndisplay:x:1003:\n' >root/etc/group
+printf 'root:x:0:0:root:/root:/bin/sh\nintent:x:1000:1000:Intent:/home/intent:/bin/sh\nledger:x:1002:1002:Ledger:/home/ledger:/bin/false\nassistant:x:1004:1004:Assistant:/home/assistant:/bin/sh\ndisplay:x:1003:1003:Display:/run/display:/bin/false\n' >root/etc/passwd
+printf 'root:x:0:\nintent:x:1000:\nledger:x:1002:\nassistant:x:1004:\ndisplay:x:1003:\n' >root/etc/group
 printf '%s\n' "$revision" >root/etc/intent-version
 (cd root; find intent-os -type f -print0 | sort -z | xargs -0 sha256sum >etc/intent.sha256)
 chmod -R a+rX,go-w root
@@ -146,5 +154,5 @@ dd if=root.fs of=disk bs=1M seek=65 conv=notrunc,sparse status=none
 python3 "$src/extents.py"
 xorriso -as mkisofs -quiet -r --modification-date=2026010100000000 \
     --set_all_file_dates 2026010100000000 -V INTENT_VM -e efi.img -no-emul-boot -o installer.iso iso
-mv installer.iso ../intent-vm.iso
-(cd ..; sha256sum intent-vm.iso | tee intent-vm.iso.sha256)
+mv installer.iso "../$target.iso"
+(cd ..; sha256sum "$target.iso" | tee "$target.iso.sha256")

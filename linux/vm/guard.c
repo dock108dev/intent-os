@@ -46,7 +46,10 @@ static void launch(int uid, int in, int out, int peer) {
     check(close_range(peer >= 0 ? 4 : 3, ~0U, 0) == 0);
     check(setgroups(0,NULL) == 0 && setgid(uid) == 0 && setuid(uid) == 0);
     check(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
-    if (uid == 1002) {
+    if (uid == 1004) {
+        check(clearenv() == 0 && prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0);
+        execl("/codex-console", "codex-console", NULL);
+    } else if (uid == 1002) {
         check(chdir("/home/ledger") == 0);
         check(clearenv() == 0);
         execl("/bin/confine","confine","/intent-os/intent","supervised",NULL);
@@ -79,9 +82,11 @@ static void inputs(void) {
 }
 
 #include "restore.h"
+#include "console.h"
 
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "restore")) return restore(argv[2]);
+    if (argc == 2 && !strcmp(argv[1], "codex")) return console();
     if (argc == 2 && !strcmp(argv[1], "report")) return report();
     if (argc == 2) return secret(argv[1]);
     check(argc == 1);
@@ -114,6 +119,8 @@ int main(int argc, char **argv) {
             }
             if (ended == home && WIFEXITED(status) && WEXITSTATUS(status) == 42)
                 check(close(open("/run/shutdown", O_CREAT|O_EXCL,0600)) == 0);
+            if (ended == home && WIFEXITED(status) && WEXITSTATUS(status) == 43)
+                check(close(open("/run/open-console", O_CREAT|O_EXCL,0600)) == 0);
             fprintf(stderr,"Session child exit %s status=%d\n",ended==home?"Home":"broker",status);
             break;
         }

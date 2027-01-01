@@ -91,6 +91,30 @@ while true; do
     umount /tmp /dev/shm
     mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp
     mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /dev/shm
+    if test -f /run/open-console; then
+        rm /run/open-console
+        if ! test -d /home/assistant; then
+            mkdir -m 700 /home/assistant
+            chown 1004:1004 /home/assistant
+        fi
+        test ! -L /home/assistant
+        test "$(stat -c '%u:%a' /home/assistant)" = 1004:700
+        if test -x /lease && test -d /sys/class/net/eth0; then
+            ip link set eth0 up
+            udhcpc -nq -t 3 -i eth0 -s /lease >/dev/null 2>&1 || :
+        fi
+        /bin/guard codex || :
+        echo 1 >/sys/fs/cgroup/customers/cgroup.kill
+        printf '\033c\033[3J' >/dev/tty4
+        if test -x /lease && test -d /sys/class/net/eth0; then
+            ip link set eth0 down
+            ip addr flush dev eth0
+            rm -f /run/assistant-online /run/resolv.conf
+        fi
+        umount /tmp /dev/shm
+        mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp
+        mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /dev/shm
+    fi
     chvt 2 ;;
     esac
     sync

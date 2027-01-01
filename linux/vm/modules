@@ -4,12 +4,12 @@ set -euo pipefail
 kernel=(base/usr/lib/modules/*)
 drivers=(virtio_blk evdev psmouse ext4 loop dm_crypt xts aesni_intel algif_skcipher algif_hash
          bochs snd_dummy ahci sr_mod isofs)
+if [[ $1 == intent-owner ]]; then drivers+=(virtio_net); fi
+n=0
 for name in "${drivers[@]}"; do
     modprobe -C /dev/null -d "$PWD/base" -S "${kernel[0]##*/}" --show-depends "$name"
 done | awk '$1=="insmod" && !seen[$2]++ {print $2}' |
-{ n=0;
 while read -r path; do
     printf -v index '%03d' "$((n+=1))"
     xz -dc "$path" >"rd/drivers/$index.ko"
 done
-}

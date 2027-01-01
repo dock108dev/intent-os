@@ -1,0 +1,14 @@
+#!/bin/sh
+# Only installed on the owner image. Use the first IPv4 gateway and DNS server.
+set -efu
+[ "$1" = bound ] || exit 0
+[ "$interface" = eth0 ]
+gw=${router%% *}
+ns=${dns%% *}
+for addr in "$gw" "$ns" "$ip" "$subnet"; do
+    case "$addr" in ''|*[!0-9.]*) exit 1 ;; esac
+done
+ifconfig eth0 "$ip" netmask "$subnet" up
+ip route replace default via "$gw" dev eth0
+printf 'nameserver %s\n' "$ns" >/run/resolv.conf
+touch /run/assistant-online

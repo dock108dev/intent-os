@@ -136,6 +136,9 @@ public final class Desktop {
         nav(rail,"Examples",this::examples);
         nav(rail,"System",this::system);
         if (vm) {
+            nav(rail,"Codex CLI   Ctrl+K",this::codex);
+            frame.getRootPane().registerKeyboardAction(e -> codex(), KeyStroke.getKeyStroke("ctrl K"),
+                    JComponent.WHEN_IN_FOCUSED_WINDOW);
             rail.add(label("F12  /  System review",14,mint,true));
             rail.add(button("Lock now",mint,ink,()->endSession(75)));
             frame.getRootPane().registerKeyboardAction(e -> endSession(75), KeyStroke.getKeyStroke("ctrl L"),
@@ -292,7 +295,7 @@ public final class Desktop {
     void done() { primary("Done",this::home); }
     void home() {
         start("What’s on your mind?");
-        text(vm?"Ask in your own words. Save a note, change the volume or pick up your game."
+        text(vm?"Use Ctrl+K for Codex. Ask here to save a note, change the volume or pick up your game."
                 :"Pick a request or type one from Examples. All stories use fictional data.");
         for (int i=0;i<4;i++) {
             int n=i;
@@ -330,6 +333,15 @@ public final class Desktop {
         frame.setVisible(false);
         Toolkit.getDefaultToolkit().sync();
         Runtime.getRuntime().halt(status);
+    }
+    void codex() {
+        if (busy) stop();
+        start("Codex CLI");
+        text("Leave Home and open the private console. Your unsent draft and pending approvals will be discarded.");
+        text("The offline VM can check the installed CLI. ChatGPT sign-in needs a connected installation.");
+        text("Ctrl+L locks the computer. Unlock to return to Home.");
+        primary("Open private console", () -> endSession(43));
+        action("Cancel", this::home);
     }
     void system() throws Exception {
         if (vm) {

@@ -1,0 +1,41 @@
+#!/bin/sh
+# Run only as the separate, unprivileged console user on the guest VT.
+set -eu
+umask 077
+export PATH=/intent-os/codex/bin:/intent-os/codex/codex-path:/bin
+export HOME=/home/assistant CODEX_HOME=/home/assistant/.codex USER=assistant
+export TERM=linux LANG=C.UTF-8 SHELL=/bin/sh SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+cd "$HOME"
+mkdir -p "$CODEX_HOME" work
+cd work
+printf '\033cIntent OS  /  Private Codex console\nCtrl+L locks the computer. Exit returns to local unlock.\n\n'
+codex --version
+pause() {
+    printf '\nPress Enter to lock.\n'
+    read -r answer || :
+    exit 0
+}
+if [ ! -f /run/assistant-online ]; then
+    printf 'Offline VM. Account sign-in is disabled.\n'
+    pause
+fi
+# No token input, API key or inherited developer configuration.
+status() { codex login status 2>&1 | grep -Fxq 'Logged in using ChatGPT'; }
+if ! status; then
+    printf 'Sign in privately using ChatGPT? Type yes to continue.\n'
+    read -r answer
+    [ "$answer" = yes ] || exit 0
+    if ! codex login --device-auth || ! status; then
+        printf 'ChatGPT sign-in could not be confirmed.\n'
+        pause
+    fi
+fi
+printf 'Enter to open Codex, R for the runner trial, or L to sign out.\n'
+read -r answer
+case "$answer" in
+    L|l) codex logout; exit ;;
+    R|r) set -- "$(cat /intent-os/runner-request)" ;;
+    '') set -- ;;
+    *) exit 0 ;;
+esac
+exec codex --sandbox workspace-write --ask-for-approval on-request "$@"
