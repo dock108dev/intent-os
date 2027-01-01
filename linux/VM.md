@@ -1,6 +1,6 @@
 # Install and recover Intent OS in QEMU
 
-Use a **new disposable x86-64 UEFI VM** on a private Linux host. Use synthetic information and invented passphrases only. Read the [candidate record and trust boundaries](SPRINT8-FOLLOWUP.md) before starting. No hardware installation is qualified.
+Use a **new disposable x86-64 UEFI VM** on a private Linux host. Use synthetic information and invented passphrases only. Read the [candidate record and trust boundaries](SPRINT9.md) before starting. No hardware installation is qualified.
 
 ## Install and enroll offline
 
@@ -114,11 +114,11 @@ After a match, use F12 and compare the full receipt with your private record. Re
 
 ## Build a candidate from source
 
-Use a fresh checkout of `9e63818e55feb60457bcbc174a48c42166445075` for the [ordinary Sprint 8 candidate](SPRINT8-FOLLOWUP.md), with at least 20 GiB free. The build host needs Internet access for upstream downloads. The VM itself runs disconnected.
+Use the [Sprint 9 source](SPRINT9.md) with at least 20 GiB free. Earlier Sprint 8 images require the [matching older sources](SPRINT8-FOLLOWUP.md). The build host needs Internet access for upstream downloads. The VM itself runs disconnected.
 
 - Use JDK 21 with the compiler module, Rust 1.88, a C linker, curl, Python 3.12, Playwright 1.62.0 and sandbox-capable Chromium. The [reference setup](../README.md) provides Rust via `scripts/setup` if needed. An existing Cargo toolchain also works.
-- On Debian 13 use libc6-dev for static linking, libfaketime (set `FAKETIME_LIB` to the absolute libfaketime.so.1 path if installed locally), binutils, cpio, gzip, tar, busybox-static, gdisk, grub-common, grub-efi-amd64-bin, dosfstools, mtools, e2fsprogs 1.47.2 with tar input support, squashfs-tools, xorriso, Xvfb and xauth. Use the distribution's standard mke2fs configuration. User-local installations can specify `MKE2FS_CONFIG` and `GRUB_DIR` (the x86_64-efi module directory).
-- The builder uses regular files without loop mounts or elevated privileges. If downloading the JSON jar fails, the builder tries the alternate Maven Central hostname. Both require the same pinned SHA-256. A hash mismatch stops the build. It checks the pinned upstream ISO, JRE and JSON jar. The installer uses the T2 kernel and selected drivers, Ubuntu Xorg, input stack, fonts, ALSA and ELF dependencies from that ISO. The host supplies static BusyBox and GRUB.
+- On Debian 13 use dpkg, kmod, xz-utils, libc6-dev for static linking, libfaketime (set `FAKETIME_LIB` to the absolute libfaketime.so.1 path if installed locally), binutils, cpio, gzip, tar, busybox-static, gdisk, grub-common, grub-efi-amd64-bin, dosfstools, mtools, e2fsprogs 1.47.2 with tar input support, squashfs-tools, xorriso, Xvfb and xauth. Use the distribution's standard mke2fs configuration. User-local installations can specify `MKE2FS_CONFIG` and `GRUB_DIR` (the x86_64-efi module directory).
+- The builder uses regular files without loop mounts or elevated privileges. If downloading the JSON jar fails, the builder tries the alternate Maven Central hostname. Both require the same pinned SHA-256. A hash mismatch stops the build. It checks the pinned Debian packages, Codex archive, JRE and JSON jar. The VM uses a Debian kernel, Xorg, input stack, fonts, ALSA and ELF dependencies. The host supplies static BusyBox and GRUB.
 
 ```bash
 source scripts/env
@@ -142,7 +142,7 @@ After a clean shutdown, run `linux/vm/inspect trial --marker-file .cloud/marker`
 
 ## Separate regression build
 
-Wait for all installers to exit. Keep the ISO and checksum unchanged throughout each install. The Linux launcher checks the digest of a sealed in-memory copy and passes that same copy to QEMU. Allow about 315 MiB extra host memory during installation. A compromised host can still replace both the expected hash and payload. Preserve the ordinary ISO and checksum elsewhere first. The following replaces both local files. Use a fresh name and keep the generated test recovery medium private.
+Wait for all installers to exit. Keep the ISO and checksum unchanged throughout each install. The Linux launcher checks the digest of a sealed in-memory copy and passes that same copy to QEMU. Allow about 650 MiB extra host memory during installation. A compromised host can still replace both the expected hash and payload. Preserve the ordinary ISO and checksum elsewhere first. The following replaces both local files. Use a fresh name and keep the generated test recovery medium private.
 
 ```bash
 linux/vm/image --regression
