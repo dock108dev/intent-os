@@ -43,6 +43,9 @@ jobs:
           scripts/sources
           scripts/rover
           linux/tests/fetch
+          python3 -B linux/tests/sprint9.py
+          for file in linux/vm/{codex-console,lease}; do sh -n "$file"; done
+          for file in linux/vm/{image,prepare,modules}; do bash -n "$file"; done
           linux/build
           xvfb-run -a -s "-screen 0 1366x768x24" linux/test browser
           xvfb-run -a linux/compare

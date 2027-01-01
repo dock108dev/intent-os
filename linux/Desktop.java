@@ -136,7 +136,7 @@ public final class Desktop {
         nav(rail,"Examples",this::examples);
         nav(rail,"System",this::system);
         if (vm) {
-            nav(rail,"Codex CLI   Ctrl+K",this::codex);
+            nav(rail,"Codex CLI",this::codex);
             frame.getRootPane().registerKeyboardAction(e -> codex(), KeyStroke.getKeyStroke("ctrl K"),
                     JComponent.WHEN_IN_FOCUSED_WINDOW);
             rail.add(label("F12  /  System review",14,mint,true));

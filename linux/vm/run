@@ -21,6 +21,8 @@ parser.add_argument("--reference", type=lambda p: Path(p).absolute(), help="sepa
 parser.add_argument("--archive-key", type=lambda p: Path(p).absolute())
 parser.add_argument("--memory-mib", type=int, choices=(512, 768, 1024, 4096), default=4096)
 parser.add_argument("--headless", action="store_true")
+parser.add_argument("--owner-image", action="store_true",
+                    help="install the separate owner candidate, still without networking")
 args = parser.parse_args()
 if not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", args.name):
     parser.error("expected simple VM name")
@@ -31,6 +33,8 @@ vm = Path("vm-" + args.name)
 disk = vm / "disk.raw"
 nvram = vm / "vars.fd"
 install = args.action == "install"
+if args.owner_image and not install:
+    parser.error("--owner-image applies only to install")
 mode = args.action
 if mode == "report" and (args.archive or args.archive_key or args.reference):
     mode = "compare"
@@ -38,10 +42,11 @@ if mode == "report" and (args.archive or args.archive_key or args.reference):
 # snapshot to QEMU. The expected hash and host still have to be trusted.
 fds = []
 if install:
-    expected = Path("intent-vm.iso.sha256").read_text()
+    media = "intent-owner.iso" if args.owner_image else "intent-vm.iso"
+    expected = Path(media + ".sha256").read_text()
     iso = os.memfd_create("installer", os.MFD_ALLOW_SEALING)
     fds.append(iso)
-    with Path("intent-vm.iso").open("rb") as source, os.fdopen(iso, "w+b", closefd=False) as image:
+    with Path(media).open("rb") as source, os.fdopen(iso, "w+b", closefd=False) as image:
         shutil.copyfileobj(source, image)
         image.flush()
         # linux/fcntl.h on x86-64. Some Python builds omit these names.
@@ -50,7 +55,7 @@ if install:
         fcntl.fcntl(iso, add_seals, seal_all)
         image.seek(0)
         digest = hashlib.file_digest(image, "sha256").hexdigest()
-        if expected.strip() != digest + "  intent-vm.iso":
+        if expected.strip() != digest + "  " + media:
             parser.error("installer checksum mismatch")
         image.seek(0)
     vm.mkdir()

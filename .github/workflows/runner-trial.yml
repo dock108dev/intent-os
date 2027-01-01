@@ -1,0 +1,32 @@
+name: Intent OS runner trial
+on:
+  workflow_dispatch:
+    inputs:
+      worker:
+        description: Expected one-job runner name (intent-s9- followed by 16 lowercase hex digits)
+        required: true
+        type: string
+permissions: {}
+jobs:
+  smoke:
+    if: github.repository == 'dock108dev/intent-os' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    timeout-minutes: 3
+    runs-on: [self-hosted, linux, x64, intent-s9]
+    steps:
+      - name: Check the assigned worker and run a local job
+        shell: bash
+        env:
+          EXPECTED_WORKER: ${{ inputs.worker }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_WORKER" =~ ^intent-s9-[0-9a-f]{16}$ ]]
+          [[ "$RUNNER_NAME" == "$EXPECTED_WORKER" ]]
+          [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$(uname -m)" == x86_64 && "$EUID" != 0 ]]
+          [[ ! -e /intent-os && ! -e /home/assistant && ! -e /var/run/docker.sock ]]
+          [[ -z "${CODEX_HOME:-}${OPENAI_API_KEY:-}${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]]
+          dir=$(mktemp -d "$RUNNER_TEMP/intent.XXXXXXXX")
+          trap 'rm -f "$dir/result" && rmdir "$dir"' EXIT
+          printf '%s\n' "$GITHUB_RUN_ID" >"$dir/result"
+          [[ "$(cat "$dir/result")" == "$GITHUB_RUN_ID" ]]
+          printf 'Completed run %s on %s\n' "$GITHUB_RUN_ID" "$RUNNER_NAME"
