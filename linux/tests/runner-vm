@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Exercise the official listener and the job body in a separate RAM-only UEFI VM.
+# No GitHub connection, host filesystem, user data or persistent worker.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+umask 077
+base=$PWD/.cloud/linux/base
+cache=$PWD/.cloud/trial
+mkdir -p "$cache"
+work=$(mktemp -d "$cache/worker.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+linux/fetch "$cache/runner.tar.gz" 54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f \
+    https://github.com/actions/runner/releases/download/v2.339.1/actions-runner-linux-x64-2.339.1.tar.gz
+linux/fetch "$cache/bash.deb" 2fd7b04f1b7caa29c4e683f5216e6af354a41e3cdcf6e75394d7cda680f9ab82 \
+    https://deb.debian.org/debian/pool/main/b/bash/bash_5.2.37-2+b10_amd64.deb
+linux/fetch "$cache/icu.deb" c1bf762996de9ecba9b9d871e4928a8090f023a3e9e7fa3240b3d90f892a01dc \
+    https://deb.debian.org/debian/pool/main/i/icu/libicu76_76.1-4_amd64.deb
+dpkg-deb -x "$cache/bash.deb" "$work/debs"
+dpkg-deb -x "$cache/icu.deb" "$work/debs"
+python3 - "$work/job" <<'PY'
+from pathlib import Path
+import sys, textwrap
+workflow = Path(".github/workflows/runner-trial.yml").read_text()
+_, script = workflow.split("        run: |\n")
+Path(sys.argv[1]).write_text(textwrap.dedent(script))
+PY
+cd "$work"
+mkdir -p root/{bin,dev,proc,sys,tmp,lib,lib64,worker}
+cp "$(command -v busybox)" debs/usr/bin/bash "$base/usr/bin/setpriv" root/bin/
+lib="$base/usr/lib/x86_64-linux-gnu"
+cp -L "$lib"/ld-linux-x86-64.so.2 root/lib64/
+cp -L "$lib"/{libc.so.6,libm.so.6,libdl.so.2,libpthread.so.0,librt.so.1,libresolv.so.2,libstdc++.so.6,libgcc_s.so.1,libtinfo.so.6,libcap-ng.so.0,libz.so.1,libssl.so.3,libcrypto.so.3} root/lib/
+cp -L debs/usr/lib/x86_64-linux-gnu/libicu{data,i18n,uc}.so.76 root/lib/
+tar xzf "$cache/runner.tar.gz" -C root/worker ./bin
+cp job root/job
+cat >root/init <<'GUEST'
+#!/bin/busybox sh
+set -eu
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t devtmpfs dev /dev
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+exec >/dev/ttyS0 2>&1
+trap 'poweroff -f' EXIT
+cd /worker
+chown -R 1001:1001 /worker
+export HOME=/worker RUNNER_TEMP=/worker RUNNER_OS=Linux RUNNER_ARCH=X64
+export EXPECTED_WORKER=intent-s9-0123456789abcdef RUNNER_NAME=intent-s9-0123456789abcdef GITHUB_RUN_ID=12345
+worker() { /bin/setpriv --reuid=1001 --regid=1001 --clear-groups --no-new-privs "$@"; }
+worker ./bin/Runner.Listener --version
+worker bash /job
+if RUNNER_NAME=wrong worker bash /job; then exit 1; fi
+echo 'PASS offline worker and wrong-worker rejection'
+GUEST
+chmod -R a+rX root
+chmod 755 root/init
+(cd root; find . -print0 | cpio --null -o --quiet --owner=0:0 -H newc) >ramdisk
+firmware=${OVMF_DIR:-/usr/share/OVMF}
+cp "$firmware/OVMF_VARS_4M.fd" vars.fd
+data=()
+if [[ -n ${QEMU_DATA:-} ]]; then data=(-L "$QEMU_DATA/qemu" -L "$QEMU_DATA/seabios"); fi
+timeout 180 qemu-system-x86_64 "${data[@]}" -no-user-config -nodefaults -machine q35 -accel tcg -cpu max \
+    -m 2048 -display none -no-reboot -nic none -serial stdio \
+    -drive "if=pflash,format=raw,readonly=on,file=$firmware/OVMF_CODE_4M.fd" \
+    -drive if=pflash,format=raw,file=vars.fd -kernel "$base"/boot/vmlinuz-* \
+    -initrd ramdisk -append "console=ttyS0 quiet panic=2" | tee log
+grep -q 'PASS offline worker' log

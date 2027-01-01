@@ -1,0 +1,57 @@
+#!/bin/sh
+# Run only as the separate, unprivileged console user on the guest VT.
+set -eu
+umask 077
+export PATH=/intent-os/codex/bin:/intent-os/codex/codex-path:/bin
+export HOME=/home/assistant CODEX_HOME=/home/assistant/.codex USER=assistant
+export TERM=linux LANG=C.UTF-8 SHELL=/bin/sh SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+cd "$HOME"
+mkdir -p "$CODEX_HOME" work
+cd work
+printf '\033cIntent OS  /  Private Codex console\nCtrl+L locks the computer.\n\n'
+codex --version
+setup() { test -f /run/first-setup; }
+finish() {
+    if setup; then
+        printf '\nPress Enter for Intent Home. You can open Codex later with Ctrl+K.\n'
+        read -r answer
+        exit 10
+    fi
+    printf '\nPress Enter to lock.\n'
+    read -r answer || :
+    exit 0
+}
+if setup; then
+    printf '\nWelcome to Intent OS\nConnect your ChatGPT account to use Codex.\n'
+fi
+if [ ! -f /run/assistant-online ]; then
+    printf 'No network connection. Sign-in is unavailable.\n'
+    finish
+fi
+# No token input, API key or inherited developer configuration.
+status() { codex login status 2>&1 | grep -Fxq 'Logged in using ChatGPT'; }
+if ! status; then
+    printf 'Type yes to sign in privately using ChatGPT, or press Enter to skip.\n'
+    read -r answer
+    if [ "$answer" != yes ]; then
+        if setup; then exit 10; fi
+        exit 0
+    fi
+    if ! codex login --device-auth || ! status; then
+        printf 'ChatGPT sign-in could not be confirmed.\n'
+        finish
+    fi
+fi
+if setup; then
+    printf 'Signed in with ChatGPT.\n'
+    finish
+fi
+printf 'Enter to open Codex, R for the runner trial, or L to sign out.\n'
+read -r answer
+case "$answer" in
+    L|l) codex logout; exit ;;
+    R|r) set -- "$(cat /intent-os/runner-request)" ;;
+    '') set -- ;;
+    *) exit 0 ;;
+esac
+exec codex --sandbox workspace-write --ask-for-approval on-request "$@"

@@ -58,21 +58,31 @@ cd /
 ) &
 sampler=$!
 head -1 /proc/stat
-mode=$(cat /sys/class/dmi/id/product_serial)
-case "$mode" in
-enroll|recover) /vault "$mode" ;;
-boot|report|compare|backup|restore)
-while true; do
-    /vault unlock "$mode"
-    case "$mode" in
-    report|compare|backup|restore)
-        /archive "$mode" || {
-            printf '\033[2J\033[H\033[3JCompletion unknown. Check a report before continuing.\n' >/dev/tty2
-            echo 'SESSION FAILED'
-            sleep 4
-        }
-        touch /run/shutdown ;;
-    boot)
+console() {
+    if ! test -d /home/assistant; then
+        mkdir -m 700 /home/assistant
+        chown 1004:1004 /home/assistant
+    fi
+    test ! -L /home/assistant
+    test "$(stat -c '%u:%a' /home/assistant)" = 1004:700
+    if test -x /lease && test -d /sys/class/net/eth0; then
+        ip link set eth0 up
+        udhcpc -nq -t 3 -i eth0 -s /lease >/dev/null 2>&1 || :
+    fi
+    result=0
+    /bin/guard codex || result=$?
+    echo 1 >/sys/fs/cgroup/customers/cgroup.kill
+    printf '\033c\033[3J' >/dev/tty4
+    if test -x /lease && test -d /sys/class/net/eth0; then
+        ip link set eth0 down
+        ip addr flush dev eth0
+        rm -f /run/assistant-online /run/resolv.conf
+    fi
+    umount /tmp /dev/shm
+    mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp
+    mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /dev/shm
+}
+desktop() {
     rm -f /home/.unused
     sync /home
     mkdir -p /tmp/.X11-unix
@@ -91,6 +101,43 @@ while true; do
     umount /tmp /dev/shm
     mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp
     mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /dev/shm
+}
+mode=$(cat /sys/class/dmi/id/product_serial)
+case "$mode" in
+enroll|recover) /vault "$mode" ;;
+boot|report|compare|backup|restore)
+while true; do
+    /vault unlock "$mode"
+    case "$mode" in
+    report|compare|backup|restore)
+        /archive "$mode" || {
+            printf '\033[2J\033[H\033[3JCompletion unknown. Check a report before continuing.\n' >/dev/tty2
+            echo 'SESSION FAILED'
+            sleep 4
+        }
+        touch /run/shutdown ;;
+    boot)
+    # The recovery disk is detached. Keep the first login out of X and Home.
+    ready=yes
+    if test -x /lease && ! test -e /home/.assistant-setup; then
+        touch /run/first-setup
+        echo "ACCOUNT SETUP"
+        console
+        rm /run/first-setup
+        if test "$result" = 10; then
+            touch /home/.assistant-setup
+            sync /home/.assistant-setup /home
+        else
+            ready=no
+        fi
+    fi
+    if test "$ready" = yes; then
+        desktop
+        if test -f /run/open-console; then
+            rm /run/open-console
+            console
+        fi
+    fi
     chvt 2 ;;
     esac
     sync

@@ -47,7 +47,17 @@ with tempfile.TemporaryDirectory(dir=vm) as work:
             raise SystemExit(f"Missing {path}")
         return data
 
-    print("ISO", (vm / "iso.sha256").read_text().split()[0])
+    iso, media = (vm / "iso.sha256").read_text().split()
+    print("ISO", iso, media)
+    if media not in {"intent-vm.iso", "intent-owner.iso"}:
+        raise SystemExit("Unexpected media")
+    if b"ID=debian" not in read("/usr/lib/os-release").splitlines():
+        raise SystemExit("Expected the Debian guest")
+    if (query("stat /lease") is not None) != (media == "intent-owner.iso"):
+        raise SystemExit("Wrong connectivity profile")
+    if query("stat /home/assistant") is not None:
+        raise SystemExit("Assistant profile on system disk")
+    read("/codex-console")
     print("Installed", read("/etc/intent-version").decode().strip())
     for path in ["/intent-os/intent", "/intent-os/classes/os/intent/Desktop.class",
                  "/etc/intent.sha256", "/archive", "/recovery", "/profile",
@@ -102,7 +112,9 @@ with tempfile.TemporaryDirectory(dir=vm) as work:
         if hashlib.sha256(read("/" + name)).hexdigest() != expected:
             raise SystemExit("Manifest digest mismatch for " + name)
     if not {"intent-os/intent", "intent-os/home", "intent-os/classes/os/intent/Desktop.class",
-            "intent-os/words.json", "intent-os/jre/bin/java"} <= entries:
+            "intent-os/words.json", "intent-os/jre/bin/java",
+            "intent-os/codex/bin/codex", "intent-os/codex/codex-resources/bwrap",
+            "intent-os/runner-request", "intent-os/runner-repositories"} <= entries:
         raise SystemExit("Incomplete installed manifest")
     jar = "intent-os/json.jar"
     if not any(row.endswith("  " + jar) for row in manifest):

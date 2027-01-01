@@ -1,14 +1,16 @@
 # Intent OS
 
-Intent OS is a Unix operating system for laptops built on Linux. Type a request into Intent Home, then use the keyboard or pointer to review the result. A local Rust broker runs a [small English classifier](controller/model/README.md), validates the entire proposed action sequence and checks the arguments before effects.
+Intent OS boots a minimal Debian 13 system into Intent Home after local unlock. Type a request into Intent Home, then use the keyboard or pointer to review the result. A local Rust broker runs a [small English classifier](controller/model/README.md), validates the entire proposed action sequence and checks the arguments before effects.
 
-[Install in a disconnected VM](linux/VM.md) · [Sprint 8 tracker](https://github.com/dock108dev/intent-os/issues/52) · [Security findings](https://github.com/dock108dev/intent-os/issues/17)
+[Install in a disconnected VM](linux/VM.md) · [Sprint 9](linux/SPRINT9.md) · [Tracker](https://github.com/dock108dev/intent-os/issues/55) · [Security findings](https://github.com/dock108dev/intent-os/issues/17)
 
 Use a fresh disposable x86-64 UEFI VM and invented data only. The eventual hardware target is a 2018 Intel MacBook Pro with 8 GB RAM and a 256 GB SSD. No hardware installation is qualified. [Sprint 5](linux/SPRINT5.md) requires local enrollment. Keep the recovery medium offline. Use **Lock now** or **Ctrl+L** before leaving the console. Five minutes of inactivity also ends the session and seals the encrypted profile.
 
 **Missing restore confirmation?** [Check the disk before opening Home](linux/VM.md#check-an-interrupted-restore). The [Sprint 8 candidate](linux/SPRINT8-FOLLOWUP.md) compares saved work privately and explains the next safe action. Keep the private comparison reference apart from the backup and its key. A match identifies one export. Later activity may exist.
 
 ## Try Home
+
+- Select **Codex CLI** or press **Ctrl+K** to open the private console. The disconnected VM shows the installed CLI version. The [owner candidate](linux/SPRINT9.md) offers ChatGPT device sign-in during first setup when connected. The Home text box still uses the local classifier.
 
 - Ask “please jot down pack the indigo lantern”, then “build my dashboard please”. Pin the snapshot and reopen it from Home.
 - Ask for Yankees highlights or recent posts. The dated stories are synthetic. Open the meetup pair, choose Done and ask again for the four remaining posts. Mark caught up applies only to the displayed revisions.
