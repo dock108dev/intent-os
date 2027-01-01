@@ -1,24 +1,29 @@
 #!/usr/bin/env bash
-# Cache only the pristine T2 inputs. Share the download and checksum with linux/base.
+# Minimal Debian 13 guest. Only unpack packages, never run maintainer scripts.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-if [[ -e .cloud/linux/base ]]; then
-    echo 'T2 extraction already exists. Use a fresh checkout for a clean build.' >&2
-    exit 1
-fi
-linux/base --download
-cd .cloud/linux
+cache=$PWD/.cloud/linux
+mkdir -p "$cache/debs"
+[[ ! -e $cache/base ]] || { echo "Use a fresh base directory" >&2; exit 1; }
+stage=$(mktemp -d "$cache/prepare.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
 umask 022
-work=$(mktemp -d "$PWD/prepare.XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-xorriso -osirrox on -indev upstream.iso -extract /casper/filesystem.squashfs "$work/root.sq" \
-    -extract /casper/vmlinuz "$work/vmlinuz"
-unsquashfs -no-xattrs -no-progress -d "$work/base" "$work/root.sq" \
-    usr/lib/modules/7.3.4-2-t2-noble 'usr/lib/x86_64-linux-gnu/*.so*' \
-    usr/lib/x86_64-linux-gnu/systemd usr/lib/xorg \
-    usr/bin/{strace,xinit,udevadm,amixer,xkbcomp,setpriv,cmp,xdpyinfo,xauth,xset} \
-    usr/sbin/{cryptsetup,dmsetup,mke2fs,e2fsck} etc/mke2fs.conf \
-    usr/lib/udev/rules.d/{55-dm,60-input-id,95-dm-notify}.rules usr/share/{alsa,libinput,X11/xkb,X11/xorg.conf.d/40-libinput.conf,fonts/truetype/dejavu,fontconfig} \
-    usr/lib/locale/C.utf8 etc/fonts etc/os-release usr/lib/os-release usr/lib/systemd/systemd-udevd
-mv "$work/vmlinuz" vmlinuz
-mv "$work/base" base
+while read -r digest package path; do
+    file="$cache/debs/$package.deb"
+    linux/fetch "$file" "$digest" "https://deb.debian.org/debian/$path" \
+        "https://snapshot.debian.org/archive/debian/20261201T000000Z/$path"
+    dpkg-deb --extract "$file" "$stage"
+done <linux/vm/debian.lock
+linux/fetch "$cache/codex.tgz" 237ce4730665925c4d49d870daf3a26605a24fdc60987abc939c47085ab44571 \
+    https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-linux-x64.tgz
+vendor=package/vendor/x86_64-unknown-linux-musl
+mkdir "$stage/codex"
+tar -xzf "$cache/codex.tgz" --strip-components=3 -C "$stage/codex" \
+    "$vendor/bin/codex" "$vendor/codex-resources/bwrap" "$vendor/codex-path/rg"
+ln -s usr/lib "$stage/lib"
+kernel=("$stage"/boot/vmlinuz-*)
+[[ ${#kernel[@]} == 1 && -s ${kernel[0]} ]]
+depmod -b "$stage" "${kernel[0]##*/vmlinuz-}"
+cp "${kernel[0]}" "$cache/vmlinuz"
+sha256sum linux/vm/debian.lock >"$stage/manifest.sha256"
+mv "$stage" "$cache/base"

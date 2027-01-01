@@ -334,7 +334,7 @@ public final class Desktop {
     void system() throws Exception {
         if (vm) {
             start("Installed Linux session");
-            text("Ubuntu 24.04   /   " + System.getProperty("os.version"));
+            text("Debian 13   /   " + System.getProperty("os.version"));
             text("Intent Home   /   " + Files.readString(Path.of("/etc/intent-version")).strip());
             text(battery());
             text("Audio uses a virtual mixer. All recordings and funds are fictional. Your history stays on the VM disk.");

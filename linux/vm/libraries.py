@@ -1,4 +1,4 @@
-"""Bring the ELF dependencies from the pinned Ubuntu image, never from the host."""
+"""Bring the ELF dependencies from the pinned Debian packages, never from the host."""
 from pathlib import Path
 import re
 import shutil
