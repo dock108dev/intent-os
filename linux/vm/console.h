@@ -1,4 +1,4 @@
-// Home can only request a switch. X and its clients have already terminated.
+// Run before X starts or after it terminates. Home can only request a switch.
 // Retain keyboard supervision on a separate VT. The child inherits no pipes.
 static int console(void) {
     tty = open("/dev/tty4", O_RDWR | O_NOCTTY | O_CLOEXEC);
@@ -17,7 +17,14 @@ static int console(void) {
         launch(1004, tty, tty, -1);
     }
     long deadline = now() + 300000;
-    while (now() < deadline && waitpid(child, NULL, WNOHANG) == 0) {
+    int status, result = 0;
+    while (now() < deadline) {
+        pid_t ended = waitpid(child, &status, WNOHANG);
+        if (ended != 0) {
+            if (ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 10)
+                result = 10; // The setup screen explicitly continued into Home.
+            break;
+        }
         if (active() != 4) break;
         int n = poll(devices, count, 80);
         if (n < 0 && errno == EINTR) continue;
@@ -44,5 +51,5 @@ lock: ;
     while (wait(NULL) > 0) {}
     check(tcsetattr(tty, TCSAFLUSH, &saved) == 0);
     clear_screen();
-    return 0;
+    return result;
 }

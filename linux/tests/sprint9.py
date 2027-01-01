@@ -16,7 +16,7 @@ class Trial(unittest.TestCase):
         self.base = Path(temp.name).resolve()
         self.env = {"HOME": str(self.base), "PATH": "/usr/bin:/bin"}
 
-    def console(self, keys, *, online=True, authenticated=False, fail=False):
+    def console(self, keys, *, online=True, authenticated=False, fail=False, setup=False):
         # Relocate fixed paths only in the test copy. Do not add guest overrides.
         command = self.base / "codex"
         command.write_text("""#!/bin/sh
@@ -29,17 +29,29 @@ case "$*" in
 esac
 """)
         command.chmod(0o700)
-        for flag, name in [(online, "online"), (authenticated, "ok"), (fail, "refuse")]:
+        for flag, name in [(setup, "setup"), (online, "online"), (authenticated, "ok"), (fail, "refuse")]:
             if flag:
                 (self.base / name).touch()
         script = (VM / "codex-console").read_text()
         for source, dest in [("/home/assistant", self.base), ("/intent-os/codex/bin", self.base),
                              ("/run/assistant-online", self.base / "online"),
+                             ("/run/first-setup", self.base / "setup"),
                              ("/intent-os/runner-request", (VM / "runner-request").resolve())]:
             script = script.replace(source, str(dest))
-        subprocess.run(["sh", "-c", script], env=self.env, input=keys, text=True,
-                       check=True, capture_output=True, timeout=5)
+        result = subprocess.run(["sh", "-c", script], env=self.env, input=keys, text=True,
+                       capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 10 if setup else 0, result.stderr)
         return (self.base / "commands").read_text().splitlines()
+
+    def test_first_run(self):
+        self.assertEqual(self.console("yes\n\n", setup=True),
+                         ["--version", "login status", "login --device-auth", "login status"])
+
+    def test_skip_at_first_run(self):
+        self.assertEqual(self.console("\n", setup=True), ["--version", "login status"])
+
+    def test_first_run_offline(self):
+        self.assertEqual(self.console("\n", setup=True, online=False), ["--version"])
 
     def test_disconnected(self):
         self.assertEqual(self.console("yes\n", online=False), ["--version"])
